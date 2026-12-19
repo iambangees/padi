@@ -1,0 +1,45 @@
+# Padi — my phone pet
+
+A personal phone pet: a real 3D character built entirely in code (Three.js,
+vendored locally — no external models, works offline after first load).
+
+## What he does
+- **Talk**: record your voice, he repeats it back Chipmunk / Deep / Robot /
+  Echo / Normal. Save the voice note to share.
+- **Voice commands** (Chrome-style speech recognition): "do a backflip",
+  "sing", "dance", "how far"... Typing always works everywhere.
+- **Chat**: personality brain in English or Pidgin mode. He learns your name
+  and his own name, tells jokes/riddles/facts/stories, greets by time of day,
+  answers by mood. Replies can be spoken aloud.
+- **Animations**: backflip, sing (mic + floating notes), dance, wave, jump,
+  spin, sleep, laugh, eat, drink, bath, dizzy fall, sad/happy, and different
+  poke reactions for head / body / belly. Blinking, look-at-touch, ear and
+  tail emotion, mouth moves when speaking.
+- **Care systems**: belly/happy/energy meters decaying over real time,
+  feeding menu (free fish, suya, jollof, cake...), coins, XP, levels,
+  trick unlocks, daily coins, time-aware greetings.
+- **Customise**: 8 fur colours, stripes on/off, outfits (cap, glasses, gold
+  chain, scarf, bow), 4 rooms (living, bedroom, garden, night), names.
+- **Photo mode**: snapshot PNG download.
+- Custom SVG icons, zero emoji UI, PWA, state stays on the device.
+
+## Honest limits
+- Voice commands need a browser with speech recognition (Chrome) and usually
+  data; repeat-back recording works in most modern browsers; typed chat and
+  buttons work everywhere.
+- The character is stylised low-poly 3D built from code — alive and
+  expressive, not a Pixar model.
+- Chat brain is rule-based personality, not a cloud AI. It never sends your
+  words anywhere.
+
+## Tests
+- `node test-unit.js` — 37 tests (command parser, chat/Pidgin, meters, XP)
+- `node test-browser.js` — 19 tests (real 3D render pixel check, animations,
+  chat, feeding, customise, poke, zero emoji, overflow, screenshots)
+
+## Publish steps (owner)
+1. Create empty public repo **`padi`** on GitHub (no README).
+2. Say "done" — Muse pushes `main` + `gh-pages`, verifies
+   https://iambangees.github.io/padi/ live, adds hub entry (38 → 39)
+   and updates the services count.
+3. Phone test: Talk repeat-back, voice command, backflip, feed, dress him.

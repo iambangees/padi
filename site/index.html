@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Padi — my phone pet</title>
+<meta name="description" content="Padi is your personal phone pet: a real 3D character who talks back, sings, dances, backflips, chats in English or Pidgin, and grows as you care for him.">
+<meta name="theme-color" content="#1d2748">
+<meta property="og:title" content="Padi — my phone pet">
+<meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
+<meta property="og:image" content="icon-512.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" data-icon="paw" data-size="24"></span>
+      <div>
+        <h1 id="petNameTitle">Padi</h1>
+        <p class="subtitle">my phone pet</p>
+      </div>
+    </div>
+    <div class="wallet">
+      <span class="pill" title="Coins"><span data-icon="coin" data-size="16"></span><b id="coinCount">0</b></span>
+      <span class="pill" title="Level"><span data-icon="star" data-size="16"></span>Lv <b id="levelCount">1</b></span>
+      <button id="btnSound" class="icon-btn" aria-label="Toggle sound" aria-pressed="true"></button>
+    </div>
+  </header>
+
+  <section class="meters" aria-label="Pet meters">
+    <div class="meter"><span data-icon="fish" data-size="16"></span><label for="meterHunger">Belly</label>
+      <div class="bar"><i id="meterHunger"></i></div></div>
+    <div class="meter"><span data-icon="heart" data-size="16"></span><label for="meterHappy">Happy</label>
+      <div class="bar happy"><i id="meterHappy"></i></div></div>
+    <div class="meter"><span data-icon="bolt" data-size="16"></span><label for="meterEnergy">Energy</label>
+      <div class="bar energy"><i id="meterEnergy"></i></div></div>
+    <div class="xp-row">
+      <span id="xpLabel">Level 1</span>
+      <div class="bar xp"><i id="meterXp"></i></div>
+      <span id="moodLabel">Feeling good</span>
+    </div>
+  </section>
+
+  <main class="stage-wrap">
+    <div class="stage" id="stage">
+      <canvas id="petCanvas" aria-label="Padi, your 3D pet. Tap his head, body or belly."></canvas>
+      <div class="bubble" id="bubble" role="status" aria-live="polite"></div>
+      <div class="stage-hint" id="stageHint">Tap Padi — head, belly, anywhere</div>
+    </div>
+  </main>
+
+  <nav class="action-bar" aria-label="Actions">
+    <button class="act primary" id="btnTalk"><span data-icon="mic" data-size="24"></span>Talk</button>
+    <button class="act" data-action="backflip"><span data-icon="flip" data-size="24"></span>Backflip</button>
+    <button class="act" data-action="sing"><span data-icon="music" data-size="24"></span>Sing</button>
+    <button class="act" data-action="dance"><span data-icon="dance" data-size="24"></span>Dance</button>
+    <button class="act" data-action="wave"><span data-icon="wave" data-size="24"></span>Wave</button>
+    <button class="act" data-action="jump"><span data-icon="jump" data-size="24"></span>Jump</button>
+    <button class="act" id="btnJoke"><span data-icon="laugh" data-size="24"></span>Joke</button>
+    <button class="act" data-action="bath"><span data-icon="bath" data-size="24"></span>Bath</button>
+    <button class="act" data-action="sleep"><span data-icon="moon" data-size="24"></span>Sleep</button>
+    <button class="act" id="btnPhoto"><span data-icon="camera" data-size="24"></span>Photo</button>
+  </nav>
+
+  <section class="voice-card" id="voiceCard" hidden>
+    <div class="voice-head">
+      <h2><span data-icon="mic" data-size="18"></span> Voice</h2>
+      <span class="rec-dot" id="recDot" hidden></span>
+      <span id="voiceStatus" class="hint">Tap Talk, say something, Padi repeats it.</span>
+    </div>
+    <div class="chip-row" id="voiceStyles" role="radiogroup" aria-label="Repeat voice style">
+      <button class="chip selected" data-voice="chipmunk">Chipmunk</button>
+      <button class="chip" data-voice="deep">Deep</button>
+      <button class="chip" data-voice="robot">Robot</button>
+      <button class="chip" data-voice="echo">Echo</button>
+      <button class="chip" data-voice="normal">Normal</button>
+    </div>
+    <div class="voice-actions">
+      <button class="btn-secondary" id="btnCommand"><span data-icon="chat" data-size="18"></span> Voice command</button>
+      <button class="btn-ghost" id="btnDownloadVoice" hidden><span data-icon="download" data-size="18"></span> Save voice note</button>
+    </div>
+    <p class="hint" id="voiceHonest">Repeat-back works in most browsers. Voice commands need Chrome-style speech recognition and data; typing always works.</p>
+  </section>
+
+  <nav class="tabs" role="tablist" aria-label="Panels">
+    <button role="tab" class="tab selected" data-panel="chat" aria-selected="true"><span data-icon="chat" data-size="18"></span>Chat</button>
+    <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
+    <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
+    <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
+  </nav>
+
+  <section class="panel" id="panel-chat" role="tabpanel">
+    <div class="chat-log" id="chatLog" aria-live="polite"></div>
+    <div class="quick-row" id="quickRow"></div>
+    <form class="chat-form" id="chatForm">
+      <input id="chatInput" type="text" maxlength="200" placeholder="Talk to Padi... try: do a backflip" autocomplete="off" aria-label="Message Padi">
+      <button type="submit" class="btn-primary send" aria-label="Send"><span data-icon="send" data-size="20"></span></button>
+    </form>
+    <label class="toggle-row">
+      <input type="checkbox" id="pidginToggle"> <span>Pidgin mode</span>
+      <span class="hint">Padi go yarn for Pidgin</span>
+    </label>
+    <label class="toggle-row">
+      <input type="checkbox" id="ttsToggle" checked> <span>Speak replies aloud</span>
+    </label>
+  </section>
+
+  <section class="panel" id="panel-feed" role="tabpanel" hidden>
+    <p class="hint">Free fish always. Fancier food costs coins — earn coins by playing, chatting and levelling up.</p>
+    <div class="food-grid" id="foodGrid"></div>
+    <div class="care-row">
+      <button class="btn-secondary" id="btnDrink"><span data-icon="drop" data-size="18"></span> Give water</button>
+      <button class="btn-secondary" id="btnRest"><span data-icon="bed" data-size="18"></span> Rest</button>
+      <button class="btn-secondary" id="btnPlay"><span data-icon="play" data-size="18"></span> Play together</button>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-tricks" role="tabpanel" hidden>
+    <p class="hint">Tricks unlock as Padi levels up. Tap one to perform it.</p>
+    <div class="trick-grid" id="trickGrid"></div>
+  </section>
+
+  <section class="panel" id="panel-style" role="tabpanel" hidden>
+    <h3>Fur colour</h3>
+    <div class="swatch-row" id="furRow" role="radiogroup" aria-label="Fur colour"></div>
+    <label class="toggle-row"><input type="checkbox" id="patternToggle" checked> <span>Stripes</span></label>
+    <h3>Outfit</h3>
+    <div class="chip-row" id="outfitRow" role="radiogroup" aria-label="Outfit">
+      <button class="chip selected" data-outfit="none">None</button>
+      <button class="chip" data-outfit="cap">Cap</button>
+      <button class="chip" data-outfit="glasses">Glasses</button>
+      <button class="chip" data-outfit="chain">Gold chain</button>
+      <button class="chip" data-outfit="scarf">Scarf</button>
+      <button class="chip" data-outfit="bow">Bow</button>
+    </div>
+    <h3>Room</h3>
+    <div class="chip-row" id="roomRow" role="radiogroup" aria-label="Room">
+      <button class="chip selected" data-room="living">Living room</button>
+      <button class="chip" data-room="bedroom">Bedroom</button>
+      <button class="chip" data-room="garden">Garden</button>
+      <button class="chip" data-room="night">Night</button>
+    </div>
+    <h3>Names</h3>
+    <div class="name-grid">
+      <label>Pet name <input id="petNameInput" type="text" maxlength="16" placeholder="Padi"></label>
+      <label>Your name <input id="userNameInput" type="text" maxlength="24" placeholder="Your name"></label>
+    </div>
+    <button class="btn-secondary" id="btnSaveNames"><span data-icon="check" data-size="18"></span> Save names</button>
+  </section>
+
+  <footer class="footer">
+    <a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees</a>
+    <p>Padi lives on this device. His care data never leaves your phone.</p>
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="three.min.js"></script>
+<script src="icons.js"></script>
+<script src="brain.js"></script>
+<script src="pet3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
