@@ -4,8 +4,11 @@ A personal phone pet: a real 3D character built entirely in code (Three.js,
 vendored locally — no external models, works offline after first load).
 
 ## What he does
-- **Talk**: record your voice, he repeats it back Chipmunk / Deep / Robot /
-  Echo / Normal. Save the voice note to share.
+- **Talk**: record your voice, he repeats it back in 10 voices (Chipmunk,
+  Baby Padi, Deep, Giant, Robot, Alien, Echo Hall, Cave, Old Phone, Normal)
+  with formant shaping, silence trim, loudness cleanup, a pitch-tweak slider,
+  waveform, live level meter and real amplitude lip-sync. Save the voice
+  note to share.
 - **Voice commands** (Chrome-style speech recognition): "do a backflip",
   "sing", "dance", "how far"... Typing always works everywhere.
 - **Chat**: personality brain in English or Pidgin mode. He learns your name
@@ -33,9 +36,10 @@ vendored locally — no external models, works offline after first load).
   words anywhere.
 
 ## Tests
-- `node test-unit.js` — 37 tests (command parser, chat/Pidgin, meters, XP)
-- `node test-browser.js` — 19 tests (real 3D render pixel check, animations,
-  chat, feeding, customise, poke, zero emoji, overflow, screenshots)
+- `node test-unit.js` — 59 tests (command parser, chat/Pidgin, meters, XP, voice engine)
+- `node test-browser.js` — 26 tests (real 3D render pixel check, animations,
+  chat, feeding, customise, poke, voice cards + amplitude lip-sync, zero
+  emoji, overflow, screenshots)
 
 ## Publish steps (owner)
 1. Create empty public repo **`padi`** on GitHub (no README).

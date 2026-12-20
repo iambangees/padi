@@ -36,6 +36,9 @@
     drop: '<path d="M12 3.5s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/>',
     leaf: '<path d="M5 19C5 10 12 4 20 4c0 8-6 15-15 15z"/><path d="M5 19c3-6 7-10 12-12"/>',
+    sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
+    waveform: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+    replay: '<path d="M4 10a8 8 0 1 1-1 6"/><path d="M3 4v6h6"/><path d="M10 9.5l5 2.5-5 2.5z"/>',
     bed: '<path d="M3 18v-8M3 14h18v4M3 16h18M6.5 14v-2.5h4V14"/><circle cx="8" cy="10" r="1.6"/>'
   };
   function icon(name, size) {

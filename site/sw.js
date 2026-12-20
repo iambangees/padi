@@ -1,6 +1,6 @@
-var CACHE = "padi-v1";
+var CACHE = "padi-v2";
 var ASSETS = ["./", "index.html", "style.css", "app.js", "brain.js", "pet3d.js",
-  "icons.js", "three.min.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+  "icons.js", "voice.js", "three.min.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); })
     .then(function () { return self.skipWaiting(); }));

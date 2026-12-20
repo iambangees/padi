@@ -72,18 +72,25 @@
       <span class="rec-dot" id="recDot" hidden></span>
       <span id="voiceStatus" class="hint">Tap Talk, say something, Padi repeats it.</span>
     </div>
-    <div class="chip-row" id="voiceStyles" role="radiogroup" aria-label="Repeat voice style">
-      <button class="chip selected" data-voice="chipmunk">Chipmunk</button>
-      <button class="chip" data-voice="deep">Deep</button>
-      <button class="chip" data-voice="robot">Robot</button>
-      <button class="chip" data-voice="echo">Echo</button>
-      <button class="chip" data-voice="normal">Normal</button>
+    <div class="level-wrap" aria-hidden="true">
+      <span data-icon="waveform" data-size="18"></span>
+      <div class="level-bars" id="levelBars"></div>
+      <span class="level-label" id="levelLabel">Ready</span>
+    </div>
+    <canvas id="waveCanvas" width="640" height="96" hidden aria-label="Your last recording waveform"></canvas>
+    <h3>Repeat voice</h3>
+    <div class="voice-grid" id="voiceStyles" role="radiogroup" aria-label="Repeat voice style"></div>
+    <div class="pitch-row">
+      <label for="pitchSlider"><span data-icon="sliders" data-size="18"></span> Pitch tweak</label>
+      <input id="pitchSlider" type="range" min="70" max="140" step="1" value="100">
+      <output id="pitchOut" for="pitchSlider">100%</output>
     </div>
     <div class="voice-actions">
+      <button class="btn-secondary" id="btnReplay" hidden><span data-icon="replay" data-size="18"></span> Hear it again</button>
       <button class="btn-secondary" id="btnCommand"><span data-icon="chat" data-size="18"></span> Voice command</button>
       <button class="btn-ghost" id="btnDownloadVoice" hidden><span data-icon="download" data-size="18"></span> Save voice note</button>
     </div>
-    <p class="hint" id="voiceHonest">Repeat-back works in most browsers. Voice commands need Chrome-style speech recognition and data; typing always works.</p>
+    <p class="hint" id="voiceHonest">Padi trims the silence, cleans the volume and lip-syncs to your actual voice. Repeat-back works in most browsers; voice commands need Chrome-style speech recognition and data. Typing always works.</p>
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Panels">
@@ -161,6 +168,7 @@
 <script src="three.min.js"></script>
 <script src="icons.js"></script>
 <script src="brain.js"></script>
+<script src="voice.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

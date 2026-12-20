@@ -1,13 +1,13 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
   var DEFAULTS = {
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
-    voiceStyle: "chipmunk", fur: "orange", pattern: true, outfit: "none", room: "living",
+    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -109,9 +109,9 @@
     try {
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      var styles = { chipmunk: [1.9, 1.08], deep: [0.55, 0.92], robot: [0.9, 0.95], echo: [1.2, 1], normal: [1.15, 1] };
-      var s = styles[state.voiceStyle] || styles.normal;
-      u.pitch = s[0]; u.rate = s[1];
+      var st = Voice.styleById(state.voiceStyle);
+      u.pitch = Math.max(0, Math.min(2, st.tts[0] * (state.voicePitch || 100) / 100));
+      u.rate = st.tts[1];
       u.onstart = function () { pet.setSpeaking(true); };
       u.onend = u.onerror = function () { pet.setSpeaking(false); };
       speechSynthesis.speak(u);
@@ -263,24 +263,83 @@
   $("ttsToggle").checked = state.tts;
   $("ttsToggle").addEventListener("change", function () { state.tts = this.checked; save(); });
 
-  /* ---------- voice: repeat-back + commands ---------- */
+  /* ---------- voice: repeat-back + commands (v2) ---------- */
   var recorder = null, recChunks = [], lastVoiceBlob = null, recording = false;
+  var lastBuffer = null, lipRaf = null, micAnalyser = null, micStream = null;
+
+  // level meter bars
+  var levelBars = [];
+  for (var lb = 0; lb < 18; lb++) {
+    var bar = document.createElement("i");
+    $("levelBars").appendChild(bar); levelBars.push(bar);
+  }
+  function setLevel(level01, label) {
+    var lit = Math.round(level01 * levelBars.length);
+    levelBars.forEach(function (b, i) {
+      b.style.height = (18 + (i / levelBars.length) * 82) + "%";
+      b.className = i < lit ? (i > levelBars.length - 4 ? "hot" : "on") : "";
+    });
+    if (label) $("levelLabel").textContent = label;
+  }
+  setLevel(0, "Ready");
+
+  /* Drive Padi's mouth + the meter from a live analyser until stopWhen(). */
+  function driveLipSync(analyser, label, stopWhen) {
+    cancelAnimationFrame(lipRaf);
+    var data = new Float32Array(analyser.fftSize);
+    var mouth = 0;
+    (function tick() {
+      if (stopWhen()) { pet.setMouthLevel(null); setLevel(0, "Ready"); return; }
+      analyser.getFloatTimeDomainData(data);
+      var level = Voice.rms(data);
+      mouth = Voice.smoothMouth(mouth, Voice.mouthFromRms(level));
+      pet.setMouthLevel(mouth);
+      setLevel(Voice.meterFromRms(level), label);
+      lipRaf = requestAnimationFrame(tick);
+    })();
+  }
+
+  // voice style cards (options depth: 10 styles, icon + plain description)
+  Voice.STYLES.forEach(function (style) {
+    var b = document.createElement("button");
+    b.className = "voice-style" + (style.id === state.voiceStyle ? " selected" : "");
+    b.type = "button"; b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(style.id === state.voiceStyle));
+    b.setAttribute("data-voice", style.id);
+    b.innerHTML = Icons.icon(style.icon, 22) + "<b></b><span></span>";
+    b.children[1].textContent = style.name;
+    b.children[2].textContent = style.desc;
+    b.addEventListener("click", function () {
+      state.voiceStyle = style.id;
+      document.querySelectorAll(".voice-style").forEach(function (c) {
+        var on = c === b;
+        c.classList.toggle("selected", on);
+        c.setAttribute("aria-checked", String(on));
+      });
+      save(); SFX.pop();
+      if (lastBuffer) playRepeat();
+      else say("This is my " + style.name + " voice. Tap Talk and I will copy you.", true);
+    });
+    $("voiceStyles").appendChild(b);
+  });
+  // pitch tweak slider
+  $("pitchSlider").value = state.voicePitch || 100;
+  $("pitchOut").textContent = (state.voicePitch || 100) + "%";
+  var pitchTimer = null;
+  $("pitchSlider").addEventListener("input", function () {
+    state.voicePitch = parseInt(this.value, 10);
+    $("pitchOut").textContent = state.voicePitch + "%";
+    save();
+    clearTimeout(pitchTimer);
+    if (lastBuffer) pitchTimer = setTimeout(playRepeat, 350);
+  });
+  $("btnReplay").addEventListener("click", function () { if (lastBuffer) playRepeat(); });
+
   $("btnTalk").addEventListener("click", function () {
     $("voiceCard").hidden = false;
     $("voiceCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
     if (recording) { stopRecording(); return; }
     startRecording();
-  });
-  document.querySelectorAll("#voiceStyles .chip").forEach(function (chip) {
-    chip.classList.toggle("selected", chip.getAttribute("data-voice") === state.voiceStyle);
-    chip.addEventListener("click", function () {
-      state.voiceStyle = chip.getAttribute("data-voice");
-      document.querySelectorAll("#voiceStyles .chip").forEach(function (c) {
-        c.classList.toggle("selected", c === chip);
-      });
-      save();
-      if (lastVoiceBlob) playRepeat(lastVoiceBlob);
-    });
   });
   function setVoiceStatus(t) { $("voiceStatus").textContent = t; }
   function startRecording() {
@@ -290,68 +349,102 @@
         "I cannot record in this browser. Type to me instead.", false);
       return;
     }
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-      recChunks = [];
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function (stream) {
+      micStream = stream; recChunks = [];
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = function (e) { if (e.data.size) recChunks.push(e.data); };
       recorder.onstop = function () {
         stream.getTracks().forEach(function (t) { t.stop(); });
-        recording = false;
+        recording = false; micAnalyser = null;
         $("btnTalk").classList.remove("recording");
         $("recDot").hidden = true;
         lastVoiceBlob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
         $("btnDownloadVoice").hidden = false;
-        playRepeat(lastVoiceBlob);
+        decodeAndPlay(lastVoiceBlob);
       };
       recorder.start();
       recording = true;
       $("btnTalk").classList.add("recording");
       $("recDot").hidden = false;
-      setVoiceStatus("Listening... tap Talk again to stop. Max 8 seconds.");
+      setVoiceStatus("Listening... talk now, tap Talk again to stop. Max 10 seconds.");
       pet.play("wave");
-      setTimeout(function () { if (recording) stopRecording(); }, 8000);
+      // live mic meter + Padi nods along to your voice while you talk
+      try {
+        var ctx = ac();
+        micAnalyser = ctx.createAnalyser(); micAnalyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(micAnalyser);
+        driveLipSync(micAnalyser, "Listening", function () { return !recording; });
+      } catch (e) {}
+      setTimeout(function () { if (recording) stopRecording(); }, 10000);
     }).catch(function () {
       setVoiceStatus("Microphone permission was not given. Allow it to use Talk, or type instead.");
     });
   }
   function stopRecording() { if (recorder && recording) recorder.stop(); }
-  function playRepeat(blob) {
-    blob.arrayBuffer().then(function (buf) { return ac().decodeAudioData(buf); }).then(function (audioBuf) {
-      var ctx = ac();
-      var src = ctx.createBufferSource(); src.buffer = audioBuf;
-      var out = ctx.createGain(); out.gain.value = 1;
-      var rates = { chipmunk: 1.55, deep: 0.62, robot: 0.92, echo: 1.12, normal: 1 };
-      src.playbackRate.value = rates[state.voiceStyle] || 1;
-      if (state.voiceStyle === "robot") {
-        var shaper = ctx.createWaveShaper();
-        var curve = new Float32Array(256);
-        for (var i = 0; i < 256; i++) { var x = i / 128 - 1; curve[i] = Math.tanh(3.2 * x); }
-        shaper.curve = curve;
-        var ring = ctx.createOscillator(); ring.frequency.value = 38;
-        var ringGain = ctx.createGain(); ringGain.gain.value = 0.55;
-        ring.connect(ringGain); ringGain.connect(out.gain);
-        src.connect(shaper).connect(out);
-        ring.start(); ring.stop(ctx.currentTime + audioBuf.duration / src.playbackRate.value + 0.2);
-      } else if (state.voiceStyle === "echo") {
-        var delay = ctx.createDelay(1); delay.delayTime.value = 0.24;
-        var fb = ctx.createGain(); fb.gain.value = 0.42;
-        var wet = ctx.createGain(); wet.gain.value = 0.5;
-        src.connect(out);
-        src.connect(delay); delay.connect(fb); fb.connect(delay);
-        delay.connect(wet); wet.connect(out);
-      } else {
-        src.connect(out);
-      }
-      out.connect(ctx.destination);
-      pet.setSpeaking(true);
-      pet.play("happy");
-      setVoiceStatus("That is you, " + state.petName + " style. Tap a voice to hear it another way.");
-      src.onended = function () { pet.setSpeaking(false); };
-      src.start();
-      gainXp(6, 3);
-    }).catch(function () {
-      setVoiceStatus("Could not play that recording back. Try again, a little longer.");
+
+  function drawWaveform(samples) {
+    var c = $("waveCanvas"), g = c.getContext("2d");
+    var peaks = Voice.computePeaks(samples, 56);
+    c.hidden = false;
+    g.clearRect(0, 0, c.width, c.height);
+    var w = c.width / peaks.length;
+    peaks.forEach(function (pk, i) {
+      var h = Math.max(4, pk * (c.height - 10));
+      g.fillStyle = i % 2 ? "#ff7ba5" : "#ffb84d";
+      g.beginPath();
+      if (g.roundRect) g.roundRect(i * w + 1.5, (c.height - h) / 2, w - 3, h, 4);
+      else g.rect(i * w + 1.5, (c.height - h) / 2, w - 3, h);
+      g.fill();
     });
+  }
+
+  function decodeAndPlay(blob) {
+    blob.arrayBuffer().then(function (buf) { return ac().decodeAudioData(buf); })
+      .then(function (audioBuf) {
+        // trim leading/trailing silence so Padi starts talking at once
+        var ch = audioBuf.getChannelData(0);
+        var trim = Voice.findTrim(ch, 0.02, Math.floor(audioBuf.sampleRate * 0.06));
+        if (trim.end - trim.start < audioBuf.sampleRate * 0.25) {
+          setVoiceStatus("That was too quiet or too short. Tap Talk and say a full sentence.");
+          say(state.pidgin ? "I no hear you well. Talk am again, louder." :
+            "I barely heard that. Try again, a little louder.", false);
+          setLevel(0, "Too quiet");
+          return;
+        }
+        var ctx = ac();
+        var trimmed = ctx.createBuffer(audioBuf.numberOfChannels,
+          trim.end - trim.start, audioBuf.sampleRate);
+        for (var c = 0; c < audioBuf.numberOfChannels; c++) {
+          trimmed.copyToChannel(
+            audioBuf.getChannelData(c).subarray(trim.start, trim.end), c);
+        }
+        lastBuffer = trimmed;
+        $("btnReplay").hidden = false;
+        drawWaveform(trimmed.getChannelData(0));
+        playRepeat();
+      }).catch(function () {
+        setVoiceStatus("Could not play that recording back. Try again, a little longer.");
+      });
+  }
+
+  function playRepeat() {
+    if (!lastBuffer) return;
+    var ctx = ac();
+    var style = Voice.styleById(state.voiceStyle);
+    var gain = Voice.normaliseGain(Voice.peak(lastBuffer.getChannelData(0)));
+    var chain = Voice.buildChain(ctx, lastBuffer, style,
+      (state.voicePitch || 100) / 100, gain);
+    var done = false;
+    chain.source.onended = function () {
+      setTimeout(function () { done = true; pet.setSpeaking(false); }, style.echo ? 900 : 60);
+    };
+    pet.play("happy");
+    setVoiceStatus("That is you, " + style.name + " style. Tap another voice to hear it that way.");
+    chain.start();
+    driveLipSync(chain.analyser, "Repeating", function () { return done; });
+    gainXp(6, 3);
   }
   $("btnDownloadVoice").addEventListener("click", function () {
     if (!lastVoiceBlob) return;
@@ -519,6 +612,8 @@
     pet.play("wave");
   }, 450);
   window.__padi.handleChat = handleChat;
+  window.__padi.voice = Voice;
+  window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
 
   if ("serviceWorker" in navigator) {

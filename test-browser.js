@@ -24,7 +24,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
   const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage",
-    "--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+    "--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
   const page = await browser.newPage();
   await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const errors = [];
@@ -118,6 +118,53 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(350);
   ok("poke reaction", await page.evaluate(() =>
     ["pokeHead", "pokeBody", "pokeBelly", "jump", "spin", "happy"].includes(window.__padi.pet.currentAction())));
+
+
+  // voice v2: style cards, pitch, amplitude lip-sync on synthetic speech
+  await page.evaluate(() => { document.getElementById("voiceCard").hidden = false; });
+  ok("10 voice style cards", await page.evaluate(() =>
+    document.querySelectorAll(".voice-style").length === 10));
+  ok("voice cards have svg icons", await page.evaluate(() =>
+    document.querySelectorAll(".voice-style svg").length === 10));
+  await page.evaluate(() => document.querySelector('[data-voice="robot"]').click());
+  await sleep(250);
+  ok("robot style selected+persisted", await page.evaluate(() =>
+    window.__padi.state.voiceStyle === "robot" &&
+    JSON.parse(localStorage.getItem("padi-v1")).voiceStyle === "robot"));
+  await page.evaluate(() => {
+    const sl = document.getElementById("pitchSlider");
+    sl.value = "120"; sl.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  ok("pitch slider saved", await page.evaluate(() => window.__padi.state.voicePitch === 120));
+  // synthetic "speech": loud bursts with gaps -> mouth must follow amplitude
+  const mouthSamples = await page.evaluate(async () => {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    const sr = ctx.sampleRate, buf = ctx.createBuffer(1, sr * 2, sr);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) {
+      const t = i / sr, burst = (t % 0.5) < 0.28;
+      ch[i] = burst ? Math.sin(2 * Math.PI * 180 * t) * 0.55 : 0;
+    }
+    window.__padi.playRepeatWithBuffer(buf);
+    const samples = [];
+    for (let k = 0; k < 22; k++) {
+      await new Promise(r => setTimeout(r, 90));
+      samples.push(window.__padi.pet.mouthAmount());
+    }
+    return samples;
+  });
+  const mouthMax = Math.max(...mouthSamples), mouthMin = Math.min(...mouthSamples.slice(4));
+  ok("lip-sync mouth opens on loud bursts (max " + mouthMax.toFixed(2) + ")", mouthMax > 0.35,
+     JSON.stringify(mouthSamples.map(x=>x.toFixed(2))));
+  ok("lip-sync mouth varies with amplitude", mouthMax - mouthMin > 0.25,
+     "max=" + mouthMax.toFixed(2) + " min=" + mouthMin.toFixed(2));
+  ok("replay button shown after take", await page.evaluate(() =>
+    !document.getElementById("btnReplay").hidden));
+  await page.evaluate(() => document.getElementById("voiceCard").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-voice.png") });
+  await sleep(1600);
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
