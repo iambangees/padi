@@ -72,6 +72,7 @@
     this.onPoke = opts.onPoke || function () {};
     this.mood = "good";
     this.speaking = false;
+    this.mouthLevel = null; this._mouthSmooth = 0;
     this.action = null;
     this.lookX = 0; this.lookY = 0;
     this.blinkT = 2 + Math.random() * 2;
@@ -478,7 +479,16 @@
     this.roomName = name;
   };
   PadiPet.prototype.setMood = function (mood) { this.mood = mood; };
-  PadiPet.prototype.setSpeaking = function (on) { this.speaking = !!on; };
+  PadiPet.prototype.setSpeaking = function (on) {
+    this.speaking = !!on;
+    if (!on) this.mouthLevel = null;
+  };
+  /* Real lip-sync: 0..1.35 from live audio amplitude (null = fake flap). */
+  PadiPet.prototype.setMouthLevel = function (v) {
+    this.mouthLevel = (v == null ? null : Math.max(0, Math.min(1.35, v)));
+    if (v != null) this.speaking = true;
+  };
+  PadiPet.prototype.mouthAmount = function () { return this._mouthSmooth; };
 
   var DURATIONS = {
     backflip: 1.5, sing: 4.2, dance: 4.4, wave: 1.8, jump: 0.9, spin: 1.3,
@@ -613,12 +623,24 @@
 
     // mouth: speaking / singing
     var mouthOpenAmt = 0;
-    if (this.speaking) mouthOpenAmt = 0.5 + Math.abs(Math.sin(t * 11)) * 0.9;
+    if (this.speaking && this.mouthLevel != null) {
+      // amplitude lip-sync, smoothed here too so any caller stays fluid
+      var mk = this.mouthLevel > this._mouthSmooth ? 0.7 : 0.3;
+      this._mouthSmooth += (this.mouthLevel - this._mouthSmooth) * mk;
+      mouthOpenAmt = this._mouthSmooth;
+      this.head.rotation.x += this._mouthSmooth * 0.045; // tiny talk bob
+    } else if (this.speaking) {
+      mouthOpenAmt = 0.5 + Math.abs(Math.sin(t * 11)) * 0.9;
+      this._mouthSmooth = mouthOpenAmt;
+    } else {
+      this._mouthSmooth *= 0.7;
+    }
     if (act && act.name === "sing") mouthOpenAmt = 0.7 + Math.abs(Math.sin(t * 6.5)) * 1;
     if (act && act.name === "laugh") mouthOpenAmt = 1.1;
     if (act && act.name === "eat") mouthOpenAmt = Math.abs(Math.sin(t * 7)) * 0.8;
     this.mouthOpen.visible = mouthOpenAmt > 0.15;
     this.mouthOpen.scale.y = 0.3 + mouthOpenAmt * 0.75;
+    this.mouthOpen.scale.x = 1 + mouthOpenAmt * 0.18;
     this.mouth.visible = mouthOpenAmt <= 0.15;
     if (act && act.name === "sad") this.mouth.rotation.z = 0; else this.mouth.rotation.z = Math.PI;
 

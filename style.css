@@ -136,3 +136,27 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.001s!important;transition-duration:.001s!important}
 }
+
+/* voice v2: style cards, level meter, waveform, pitch */
+.level-wrap{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--teal)}
+.level-bars{display:flex;align-items:flex-end;gap:3px;flex:1;height:26px}
+.level-bars i{flex:1;border-radius:3px;background:rgba(255,255,255,.14);height:20%;transition:height .07s linear,background .07s}
+.level-bars i.on{background:linear-gradient(180deg,var(--teal),#2ec4a6)}
+.level-bars i.hot{background:linear-gradient(180deg,var(--accent),var(--accent2))}
+.level-label{font-size:12.5px;color:var(--muted);min-width:64px;text-align:right}
+#waveCanvas{width:100%;height:48px;margin-top:10px;border-radius:12px;background:rgba(0,0,0,.22)}
+.voice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px;margin-top:4px}
+.voice-style{text-align:left;border-radius:15px;padding:11px 12px;display:grid;gap:3px;
+  border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.06);transition:transform .12s,border-color .12s,background .12s}
+.voice-style:active{transform:scale(.96)}
+.voice-style svg{color:var(--accent)}
+.voice-style b{font-size:14.5px}
+.voice-style span{color:var(--muted);font-size:12px;line-height:1.35}
+.voice-style.selected{background:linear-gradient(150deg,rgba(255,184,77,.28),rgba(255,123,165,.22));
+  border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.pitch-row{display:flex;align-items:center;gap:11px;margin-top:14px;font-size:14px;font-weight:600}
+.pitch-row label{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.pitch-row label svg{color:var(--teal)}
+.pitch-row input{flex:1;accent-color:var(--accent);height:28px}
+.pitch-row output{min-width:46px;text-align:right;color:var(--accent);font-weight:750}
+@media (max-width:420px){.voice-grid{grid-template-columns:repeat(2,1fr)}}
