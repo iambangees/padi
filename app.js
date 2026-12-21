@@ -617,6 +617,14 @@
   window.__padi.doAction = doAction;
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(function () {});
   }
 })();
+
+/* SW update: reload once when a new version takes over. */
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+  var __hadSW = !!navigator.serviceWorker.controller, __relSW = false;
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (__hadSW && !__relSW) { __relSW = true; location.reload(); }
+  });
+}
