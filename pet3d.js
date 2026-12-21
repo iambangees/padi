@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var T = window.THREE;
+  var Anim = window.PadiAnim;
 
   function mat(color, opts) {
     return new T.MeshStandardMaterial(Object.assign(
@@ -79,6 +80,24 @@
     this.blinking = 0;
     this.notes = [];
     this.bubbles = [];
+    /* Day 2 animation state: locomotion, springs, smoothing. */
+    this.reducedMotion = !!(window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    this.movement = this.reducedMotion ? "stay" : "wander";
+    this.pos = { x: 0, z: 0.2 };
+    this.target = null; this.commandedWalk = false;
+    this.heading = 0; this.walkPhase = 0; this.walkSpeed = 0;
+    this.idleTimer = 7; this.pauseTimer = 0; this.hopT = 0;
+    this.squash = { x: 1, v: 0 };            /* body squash-stretch spring */
+    this.earSprings = [{ x: 0, v: 0 }, { x: 0, v: 0 }];
+    this.tailSpring = { x: 0, v: 0 };
+    this.bellySpring = { x: 0, v: 0 };
+    this.headLag = { x: 0, v: 0 };
+    this.lookSmooth = { x: 0, y: 0 };
+    this.glance = { x: 0, y: 0 }; this.glanceTimer = 2.5; this.lastPointerAt = -99;
+    this.eyeScaleSmooth = 1;
+    this.prevRootY = 0; this.velY = 0; this.wasAirborne = false;
+    this.actionWeight = 0; this.puffs = [];
     this.running = false;
     this.clock = new T.Clock();
     this.elapsed = 0;
@@ -443,6 +462,24 @@
       this.hearts.add(heart);
     }
     this.hearts.visible = false; this.scene.add(this.hearts);
+    // soft dust puffs (walk steps, landings, zoomies)
+    var pc = document.createElement("canvas"); pc.width = pc.height = 64;
+    var pg = pc.getContext("2d");
+    var grad = pg.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, "rgba(255,255,255,0.85)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    pg.fillStyle = grad; pg.fillRect(0, 0, 64, 64);
+    this.puffTexture = new T.CanvasTexture(pc);
+  };
+
+  PadiPet.prototype._spawnPuff = function (x, y, z, scale) {
+    if (this.reducedMotion || this.puffs.length > 26) return;
+    var sp = new T.Sprite(new T.SpriteMaterial({
+      map: this.puffTexture, transparent: true, opacity: 0.5, depthWrite: false }));
+    sp.position.set(x, y, z);
+    sp.scale.set(scale, scale * 0.7, 1);
+    sp.userData.life = 0; sp.userData.grow = scale * 1.7;
+    this.scene.add(sp); this.puffs.push(sp);
   };
 
   /* ---------- public API ---------- */
@@ -496,7 +533,17 @@
     sad: 2.4, happy: 2, pokeHead: 0.9, pokeBody: 0.9, pokeBelly: 1.3, hello: 1.8
   };
   PadiPet.prototype.play = function (action) {
+    if (action === "walk") {
+      var far = Anim.pickTarget(Math.random, this.pos, 2.1);
+      this.walkTo(far.x, far.z);
+      return "walk";
+    }
     if (!DURATIONS[action]) action = "wave";
+    /* anticipation / reaction impulses feed the squash + ear springs */
+    if (action === "pokeHead" || action === "pokeBody") this.squash.v -= 1.5;
+    if (action === "pokeBelly") { this.squash.v -= 2; this.bellySpring.v += 3.2; }
+    if (action === "jump" || action === "backflip") this.squash.v -= 1.7;
+    if (action === "happy") this.squash.v -= 1.1;
     this.action = { name: action, t: 0, dur: DURATIONS[action] };
     this.mic.visible = action === "sing";
     this.foodProp.visible = action === "eat";
@@ -507,7 +554,28 @@
     this.hearts.visible = action === "happy" || action === "pokeBelly";
     return action;
   };
-  PadiPet.prototype.currentAction = function () { return this.action ? this.action.name : "idle"; };
+  PadiPet.prototype.currentAction = function () {
+    if (this.action) return this.action.name;
+    return this.walkSpeed > 0.12 ? "walk" : "idle";
+  };
+  /* Day 2: movement modes + walking. */
+  PadiPet.prototype.setMovement = function (mode) {
+    this.movement = Anim.MOVEMENT[mode] ? mode : "wander";
+    if (this.movement === "stay") { this.target = null; this.commandedWalk = false; }
+    else this.pauseTimer = Math.min(this.pauseTimer, 0.6);
+    return this.movement;
+  };
+  PadiPet.prototype.walkTo = function (x, z) {
+    var c = Anim.clampToRoom(x, z);
+    this.target = c; this.commandedWalk = true; this.pauseTimer = 0;
+    return c;
+  };
+  PadiPet.prototype.isWalking = function () { return this.walkSpeed > 0.12; };
+  PadiPet.prototype.position = function () { return { x: this.pos.x, z: this.pos.z }; };
+  PadiPet.prototype.squashAmount = function () { return this.squash.x; };
+  PadiPet.prototype.earFlop = function () {
+    return Math.max(Math.abs(this.earSprings[0].x), Math.abs(this.earSprings[1].x));
+  };
 
   PadiPet.prototype.snapshot = function () {
     this.renderer.render(this.scene, this.camera);
@@ -531,7 +599,7 @@
     (function loop() {
       if (!self.running) return;
       requestAnimationFrame(loop);
-      var dt = Math.min(self.clock.getDelta(), 0.05);
+      var dt = Math.min(self.clock.getDelta(), 0.085);
       self.elapsed += dt;
       self._update(dt);
       self.renderer.render(self.scene, self.camera);
@@ -550,9 +618,11 @@
     }
     this.canvas.addEventListener("pointermove", function (e) {
       var p = toNdc(e); self.lookX = p.x; self.lookY = p.y;
+      self.lastPointerAt = self.elapsed;
     });
     this.canvas.addEventListener("pointerdown", function (e) {
       var p = toNdc(e); self.lookX = p.x; self.lookY = p.y;
+      self.lastPointerAt = self.elapsed;
       ray.setFromCamera(ndc, self.camera);
       var hits = ray.intersectObjects(self.root.children, true);
       for (var i = 0; i < hits.length; i++) {
@@ -562,13 +632,22 @@
           return;
         }
       }
+      /* tapped the floor: walk there (tap high / far away still jumps) */
+      var floorHit = ray.ray.intersectPlane(
+        new T.Plane(new T.Vector3(0, 1, 0), 0), new T.Vector3());
+      if (floorHit && Math.abs(floorHit.x) <= 3.4 &&
+          floorHit.z >= -1.6 && floorHit.z <= 2.6) {
+        self.walkTo(floorHit.x, floorHit.z);
+        self.onPoke("floor");
+        return;
+      }
       self.onPoke("air");
     });
   };
 
   PadiPet.prototype._resetPose = function () {
-    this.root.position.set(0, 0, 0);
-    this.root.rotation.set(0, 0, 0);
+    this.root.position.set(this.pos.x, 0, this.pos.z);
+    this.root.rotation.set(0, this.heading, 0);
     this.body.position.y = 0;
     this.body.rotation.set(0, 0, 0);
     this.body.scale.set(1, 1, 1);
@@ -585,50 +664,187 @@
     this.torso.scale.set(0.92, 1.05, 0.85);
   };
 
+  /* Pose channels snapshot/blend: action poses fade in and out over the
+     idle/walk pose instead of snapping (Day 2 smoother transitions). */
+  PadiPet.prototype._snapshotPose = function () {
+    var o = { rootP: this.root.position.clone(), rootR: this.root.rotation.clone(),
+      bodyP: this.body.position.clone(), bodyR: this.body.rotation.clone(),
+      bodyS: this.body.scale.clone(), headR: this.head.rotation.clone(),
+      headY: this.head.position.y, tailR: this.tail.rotation.clone(),
+      arms: [], legs: [], ears: [], brows: [] };
+    var i;
+    for (i = 0; i < 2; i++) {
+      o.arms.push(this.arms[i].rotation.clone());
+      o.legs.push(this.legs[i].rotation.clone());
+      o.ears.push(this.ears[i].rotation.z);
+      o.brows.push(this.brows[i].rotation.z);
+    }
+    return o;
+  };
+  PadiPet.prototype._blendPose = function (from, w) {
+    if (w >= 0.999) return;
+    var L = Anim.lerp, i;
+    this.root.position.set(L(from.rootP.x, this.root.position.x, w),
+      L(from.rootP.y, this.root.position.y, w), L(from.rootP.z, this.root.position.z, w));
+    this.root.rotation.set(L(from.rootR.x, this.root.rotation.x, w),
+      L(from.rootR.y, this.root.rotation.y, w), L(from.rootR.z, this.root.rotation.z, w));
+    this.body.position.set(L(from.bodyP.x, this.body.position.x, w),
+      L(from.bodyP.y, this.body.position.y, w), L(from.bodyP.z, this.body.position.z, w));
+    this.body.rotation.set(L(from.bodyR.x, this.body.rotation.x, w),
+      L(from.bodyR.y, this.body.rotation.y, w), L(from.bodyR.z, this.body.rotation.z, w));
+    this.body.scale.set(L(from.bodyS.x, this.body.scale.x, w),
+      L(from.bodyS.y, this.body.scale.y, w), L(from.bodyS.z, this.body.scale.z, w));
+    this.head.rotation.set(L(from.headR.x, this.head.rotation.x, w),
+      L(from.headR.y, this.head.rotation.y, w), L(from.headR.z, this.head.rotation.z, w));
+    this.head.position.y = L(from.headY, this.head.position.y, w);
+    this.tail.rotation.set(L(from.tailR.x, this.tail.rotation.x, w),
+      L(from.tailR.y, this.tail.rotation.y, w), L(from.tailR.z, this.tail.rotation.z, w));
+    for (i = 0; i < 2; i++) {
+      this.arms[i].rotation.set(L(from.arms[i].x, this.arms[i].x, w),
+        L(from.arms[i].y, this.arms[i].y, w), L(from.arms[i].z, this.arms[i].z, w));
+      this.legs[i].rotation.set(L(from.legs[i].x, this.legs[i].x, w),
+        L(from.legs[i].y, this.legs[i].y, w), L(from.legs[i].z, this.legs[i].z, w));
+      this.ears[i].rotation.z = L(from.ears[i], this.ears[i].z, w);
+      this.brows[i].rotation.z = L(from.brows[i], this.brows[i].z, w);
+    }
+  };
+
+  /* Locomotion: wander / zoomies / commanded walks around the room.
+     Pauses while a trick plays; turns with limited yaw so the face
+     stays mostly to camera; arrival -> idle pause -> next stroll. */
+  PadiPet.prototype._updateLocomotion = function (dt) {
+    var preset = Anim.movementPreset(this.movement);
+    var busy = !!this.action;
+    if (!this.target && !busy && this.movement !== "stay") {
+      if (this.idleTimer > 0) this.idleTimer -= dt;
+      else if (this.pauseTimer > 0) this.pauseTimer -= dt;
+      else {
+        var t = Anim.pickTarget(Math.random, this.pos,
+          this.movement === "zoomies" ? 2 : 1.25);
+        this.target = t; this.commandedWalk = false;
+      }
+    }
+    var desiredSpeed = 0, desiredHeading = this.heading;
+    if (this.target && !busy) {
+      var dx = this.target.x - this.pos.x, dz = this.target.z - this.pos.z;
+      var dist = Math.hypot(dx, dz);
+      if (dist < 0.14) {
+        this.target = null;
+        var wasCommanded = this.commandedWalk;
+        this.commandedWalk = false;
+        this.pauseTimer = wasCommanded ? 2.2 :
+          preset.pauseMin + Math.random() * Math.max(0.1, preset.pauseMax - preset.pauseMin);
+        if (!wasCommanded && Math.random() < preset.hop && !this.reducedMotion) {
+          this.hopT = 0.42; this.squash.v -= 1.2;
+        }
+      } else {
+        desiredHeading = Anim.headingFor(dx, dz);
+        var top = this.commandedWalk ? Math.max(preset.speed, 1.15) : preset.speed;
+        desiredSpeed = Math.min(top, 0.35 + dist * 1.5); /* ease into arrival */
+      }
+    }
+    /* smooth acceleration + turning (lean comes from turn rate below) */
+    var prevSpeed = this.walkSpeed, prevHeading = this.heading;
+    this.walkSpeed = Anim.damp(this.walkSpeed, desiredSpeed,
+      desiredSpeed > this.walkSpeed ? 3.2 : 5.5, dt);
+    if (this.walkSpeed < 0.01 && desiredSpeed === 0) this.walkSpeed = 0;
+    var turn = Anim.angleDelta(this.heading, desiredHeading);
+    this.heading += Anim.clamp(turn, -3.4 * dt, 3.4 * dt) *
+      (this.target ? 1 : Anim.damp(0, 1, 4, dt));
+    if (!this.target && !busy) /* settle back to facing camera */
+      this.heading = Anim.damp(this.heading, 0, 2.2, dt);
+    this.turnRate = dt > 0 ? Anim.angleDelta(prevHeading, this.heading) / dt : 0;
+    this.speedDelta = dt > 0 ? (this.walkSpeed - prevSpeed) / dt : 0;
+
+    if (this.walkSpeed > 0.01 && this.target && !busy) {
+      var ddx = this.target.x - this.pos.x, ddz = this.target.z - this.pos.z;
+      var dd = Math.hypot(ddx, ddz) || 1;
+      var step = Math.min(this.walkSpeed * dt, dd);
+      this.pos.x += ddx / dd * step;
+      this.pos.z += ddz / dd * step;
+      var c = Anim.clampToRoom(this.pos.x, this.pos.z);
+      this.pos.x = c.x; this.pos.z = c.z;
+      this.walkPhase += dt * (4.6 + this.walkSpeed * 3.4);
+      /* dust puffs on steps, more in zoomies */
+      if (this.walkSpeed > 1.4 && Math.random() < dt * 9)
+        this._spawnPuff(this.pos.x + (Math.random() - 0.5) * 0.7, 0.14,
+          this.pos.z - 0.2, 0.34);
+    }
+    if (this.hopT > 0) this.hopT = Math.max(0, this.hopT - dt);
+  };
+
   PadiPet.prototype._update = function (dt) {
     var t = this.elapsed;
+    this._updateLocomotion(dt);
     this._resetPose();
+    var walkAmp = Anim.clamp(this.walkSpeed / 0.92, 0, 1.35);
+    var pose = Anim.walkPose(this.walkPhase, walkAmp);
+    var walking = this.walkSpeed > 0.08;
 
-    // idle life: breathing, bob, tail wag, ear twitches
+    // idle life: breathing, bob, tail wag (spring-lagged below)
     var breathe = Math.sin(t * 2.1) * 0.02;
     this.torso.scale.y = 1.05 + breathe;
-    this.body.position.y = Math.sin(t * 2.1) * 0.035;
-    this.tail.rotation.y = Math.sin(t * (this.mood === "great" ? 6 : 2.6)) * 0.35;
-    this.tail.rotation.z = Math.sin(t * 1.7) * 0.1;
-    this.arms[0].rotation.x = Math.sin(t * 2.1) * 0.08;
-    this.arms[1].rotation.x = -Math.sin(t * 2.1) * 0.08;
+    this.body.position.y = Math.sin(t * 2.1) * 0.035 + pose.bob;
+    if (this.hopT > 0) this.body.position.y += Math.sin((0.42 - this.hopT) / 0.42 * Math.PI) * 0.34;
+    var wagSpeed = this.movement === "zoomies" && walking ? 9 :
+      (this.mood === "great" ? 6 : 2.6);
+    this.tail.rotation.y = Math.sin(t * wagSpeed) * (walking ? 0.5 : 0.35);
+    this.tail.rotation.z = Math.sin(t * 1.7) * 0.1 + (walking ? 0.22 : 0);
+    this.arms[0].rotation.x = Math.sin(t * 2.1) * 0.08 + pose.armL;
+    this.arms[1].rotation.x = -Math.sin(t * 2.1) * 0.08 + pose.armR;
+    this.legs[0].rotation.x = pose.legL;
+    this.legs[1].rotation.x = pose.legR;
+    this.body.rotation.x = pose.lean;
+    this.body.rotation.z = pose.sway - Anim.clamp(this.turnRate || 0, -2, 2) * 0.05;
+    this.head.position.y = 2.85 + pose.headBob;
     if (Math.sin(t * 0.7) > 0.985) this.ears[0].rotation.z += 0.25;
 
-    // look at pointer
-    this.head.rotation.y += this.lookX * 0.32;
-    this.head.rotation.x += -this.lookY * 0.16;
+    // look: pointer when recent, autonomous glances otherwise, damped
+    var lookTargetX, lookTargetY;
+    if (t - this.lastPointerAt < 6) { lookTargetX = this.lookX; lookTargetY = this.lookY; }
+    else {
+      this.glanceTimer -= dt;
+      if (this.glanceTimer <= 0) {
+        this.glanceTimer = 1.8 + Math.random() * 2.6;
+        this.glance.x = (Math.random() * 2 - 1) * 0.85;
+        this.glance.y = (Math.random() * 2 - 1) * 0.5;
+      }
+      lookTargetX = walking ? Anim.clamp(this.heading, -1, 1) : this.glance.x;
+      lookTargetY = walking ? -0.08 : this.glance.y;
+    }
+    this.lookSmooth.x = Anim.damp(this.lookSmooth.x, lookTargetX, 7, dt);
+    this.lookSmooth.y = Anim.damp(this.lookSmooth.y, lookTargetY, 7, dt);
+    this.head.rotation.y += this.lookSmooth.x * 0.32;
+    this.head.rotation.x += -this.lookSmooth.y * 0.16;
     this.pupils.forEach(function (p) {
-      p.position.x = this.lookX * 0.05;
-      p.position.y = this.lookY * 0.05;
+      p.position.x = this.lookSmooth.x * 0.05;
+      p.position.y = this.lookSmooth.y * 0.05;
     }, this);
 
-    // blink + mood eyes
+    // blink + mood eyes (smoothed, no snap)
     this.blinkT -= dt;
     if (this.blinkT <= 0) { this.blinking = 0.22; this.blinkT = 1.8 + Math.random() * 3; }
-    var eyeScale = 1;
-    if (this.blinking > 0) { this.blinking -= dt; eyeScale = 0.12; }
-    if (this.mood === "sleepy") eyeScale = Math.min(eyeScale, 0.45);
+    var eyeTarget = 1;
+    if (this.blinking > 0) { this.blinking -= dt; eyeTarget = 0.12; }
+    if (this.mood === "sleepy") eyeTarget = Math.min(eyeTarget, 0.45);
     if (this.mood === "low" || this.mood === "hungry") {
       this.brows[0].rotation.z = -0.35; this.brows[1].rotation.z = 0.35;
       this.ears[0].rotation.z += 0.35; this.ears[1].rotation.z -= 0.35;
     }
     var act = this.action;
-    if (act && (act.name === "sleep" || act.name === "laugh" || act.name === "happy")) eyeScale = 0.15;
+    if (act && (act.name === "sleep" || act.name === "laugh" || act.name === "happy")) eyeTarget = 0.15;
+    this.eyeScaleSmooth = Anim.damp(this.eyeScaleSmooth, eyeTarget,
+      eyeTarget < this.eyeScaleSmooth ? 26 : 14, dt);
+    var eyeScale = this.eyeScaleSmooth;
     this.eyes.forEach(function (e) { e.scale.y = eyeScale; });
 
     // mouth: speaking / singing
     var mouthOpenAmt = 0;
     if (this.speaking && this.mouthLevel != null) {
-      // amplitude lip-sync, smoothed here too so any caller stays fluid
       var mk = this.mouthLevel > this._mouthSmooth ? 0.7 : 0.3;
       this._mouthSmooth += (this.mouthLevel - this._mouthSmooth) * mk;
       mouthOpenAmt = this._mouthSmooth;
-      this.head.rotation.x += this._mouthSmooth * 0.045; // tiny talk bob
+      this.head.rotation.x += this._mouthSmooth * 0.045;
     } else if (this.speaking) {
       mouthOpenAmt = 0.5 + Math.abs(Math.sin(t * 11)) * 0.9;
       this._mouthSmooth = mouthOpenAmt;
@@ -644,23 +860,86 @@
     this.mouth.visible = mouthOpenAmt <= 0.15;
     if (act && act.name === "sad") this.mouth.rotation.z = 0; else this.mouth.rotation.z = Math.PI;
 
+    /* action pose, blended over idle/walk with attack/release envelope */
+    this.actionWeight = 0;
     if (act) {
       act.t += dt;
       var p = Math.min(act.t / act.dur, 1);
+      var basePose = this._snapshotPose();
       this._animate(act.name, p, act.t);
+      this.actionWeight = Anim.envelope(act.t, act.dur, 0.16, 0.26);
+      this._blendPose(basePose, this.actionWeight);
       if (p >= 1) {
         this.action = null;
         this.mic.visible = this.foodProp.visible = this.cup.visible = false;
         this.bubbleGroup.visible = this.zzz.visible = this.dizzy.visible = this.hearts.visible = false;
         this._clearNotes();
+        this.pauseTimer = Math.max(this.pauseTimer, 0.8);
       }
     }
-    // floating notes / hearts / bubbles drift
+
+    /* ---- squash & stretch + secondary motion springs ---- */
+    var rootY = this.root.position.y;
+    var vy = dt > 0 ? (rootY - this.prevRootY) / dt : 0;
+    this.velY = Anim.damp(this.velY, vy, 18, dt);
+    var airborne = rootY > 0.06;
+    if (this.wasAirborne && !airborne && this.velY < -0.7) {
+      /* landing: squash, ear flop, belly jiggle, dust */
+      this.squash.v += Anim.landingImpulse(this.velY, this.reducedMotion ? 0.35 : 1);
+      this.earSprings[0].v += 3.4; this.earSprings[1].v += 3.4;
+      this.bellySpring.v += 3.8;
+      this._spawnPuff(this.pos.x - 0.55, 0.13, this.pos.z + 0.25, 0.5);
+      this._spawnPuff(this.pos.x + 0.55, 0.13, this.pos.z + 0.25, 0.5);
+    }
+    this.wasAirborne = airborne;
+    this.prevRootY = rootY;
+    var squashTarget = airborne ?
+      Anim.stretchFromVelocity(this.velY, this.reducedMotion ? 0.3 : 1) : 1;
+    if (act && act.name === "dance")
+      squashTarget += Math.abs(Math.sin(act.t * 6.2)) * -0.045; /* beat squash */
+    Anim.springStep(this.squash, squashTarget, 150, 9.2, dt);
+    this.squash.x = Anim.clamp(this.squash.x, 0.68, 1.32);
+    var sy = this.squash.x, sxz = Anim.squashXZ(sy);
+    this.body.scale.y *= sy;
+    this.body.scale.x *= sxz;
+    this.body.scale.z *= sxz;
+
+    /* ears lag behind body motion; tail whips after turns; belly jiggles */
+    var earDrive = Anim.clamp(-this.velY * 0.16, -0.5, 0.5) + pose.earBounce;
+    for (var ei = 0; ei < 2; ei++) {
+      Anim.springStep(this.earSprings[ei], earDrive, 95, 6.2, dt);
+      this.ears[ei].rotation.z += this.earSprings[ei].x * (ei === 0 ? 1 : -1);
+      this.ears[ei].rotation.x = -this.earSprings[ei].x * 0.55;
+    }
+    Anim.springStep(this.tailSpring,
+      Anim.clamp(-(this.turnRate || 0) * 0.22, -0.6, 0.6), 60, 5.4, dt);
+    this.tail.rotation.y += this.tailSpring.x;
+    Anim.springStep(this.bellySpring, 0, 120, 7.5, dt);
+    var jiggle = 1 + Anim.clamp(this.bellySpring.x, -0.5, 0.5) * 0.07;
+    this.bellyMesh.scale.set(0.78 * jiggle, 1 / Math.sqrt(jiggle), 0.62 * jiggle);
+    Anim.springStep(this.headLag, pose.sway * 1.6, 70, 8, dt);
+    this.head.rotation.z += this.headLag.x;
+
+    /* gentle camera follow so walks stay framed with parallax */
+    this.camera.position.x = Anim.damp(this.camera.position.x, this.pos.x * 0.34, 2.4, dt);
+    this.camera.lookAt(this.pos.x * 0.52, 1.9, 0);
+
+    // floating notes / hearts / bubbles / puffs drift
     var self = this;
     this.notes = this.notes.filter(function (n) {
       n.position.y += dt * 0.85; n.position.x += Math.sin(t * 3 + n.userData.seed) * dt * 0.4;
       n.material.opacity -= dt * 0.32;
       if (n.material.opacity <= 0) { self.scene.remove(n); return false; }
+      return true;
+    });
+    this.puffs = this.puffs.filter(function (sp) {
+      sp.userData.life += dt;
+      var life = sp.userData.life / 0.65;
+      if (life >= 1) { self.scene.remove(sp); sp.material.dispose(); return false; }
+      var sc = sp.scale.x + sp.userData.grow * dt;
+      sp.scale.set(sc, sc * 0.7, 1);
+      sp.position.y += dt * 0.22;
+      sp.material.opacity = 0.5 * (1 - life);
       return true;
     });
     if (this.hearts.visible) this.hearts.children.forEach(function (h) {
@@ -673,13 +952,19 @@
     });
     if (this.dizzy.visible) this.dizzy.children.forEach(function (s) {
       s.userData.angle += dt * 3.2;
-      s.position.set(Math.cos(s.userData.angle) * 0.95, Math.sin(t * 5 + s.userData.angle) * 0.12, Math.sin(s.userData.angle) * 0.4);
-    });
+      s.position.set(this.pos.x + Math.cos(s.userData.angle) * 0.95,
+        Math.sin(t * 5 + s.userData.angle) * 0.12, this.pos.z + Math.sin(s.userData.angle) * 0.4);
+    }, this);
     if (this.zzz.visible) {
-      this.zzz.position.y = 4.3 + Math.sin(t * 1.6) * 0.14;
+      this.zzz.position.set(this.pos.x + 1.2, 4.3 + Math.sin(t * 1.6) * 0.14, this.pos.z + 0.5);
       var zs = 1 + Math.sin(t * 1.6) * 0.12;
       this.zzz.scale.set(1.1 * zs, 1.1 * zs, 1);
     }
+    /* props that live in scene space follow Padi */
+    this.foodProp.position.set(this.pos.x, 0.32, this.pos.z + 1.55);
+    this.bubbleGroup.position.set(this.pos.x, 0, this.pos.z);
+    this.hearts.position.set(this.pos.x, 0, this.pos.z);
+    this.dizzy.position.y = 4.35;
   };
 
   PadiPet.prototype._spawnNote = function () {
@@ -716,7 +1001,7 @@
         break;
       }
       case "spin":
-        this.root.rotation.y = ease.inOut(p) * Math.PI * 2;
+        this.root.rotation.y = this.heading + ease.inOut(p) * Math.PI * 2;
         arms[0].rotation.z = -1.5; arms[1].rotation.z = 1.5;
         this.root.position.y = Math.sin(p * Math.PI) * 0.35;
         break;
@@ -729,7 +1014,7 @@
         var beat = at * 6.2;
         body.rotation.z = Math.sin(beat) * 0.16;
         body.position.y += Math.abs(Math.sin(beat)) * 0.22;
-        this.root.rotation.y = Math.sin(at * 1.55) * 0.55;
+        this.root.rotation.y = this.heading + Math.sin(at * 1.55) * 0.55;
         arms[0].rotation.z = -0.6 + Math.sin(beat) * 1.5;
         arms[1].rotation.z = 0.6 - Math.sin(beat) * 1.5;
         arms[0].rotation.x = Math.cos(beat) * 0.7;
@@ -792,7 +1077,7 @@
         var lie = fallP * (1 - upP);
         this.root.rotation.x = -lie * Math.PI / 2.15;
         this.root.position.y = lie * 0.55;
-        this.root.position.z = -lie * 0.7;
+        this.root.position.z = this.pos.z - lie * 0.7;
         arms[0].rotation.z = -2.4 * lie; arms[1].rotation.z = 2.4 * lie;
         legs[0].rotation.x = -0.7 * lie; legs[1].rotation.x = 0.4 * lie;
         break;
