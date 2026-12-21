@@ -16,8 +16,12 @@ vendored locally — no external models, works offline after first load).
   answers by mood. Replies can be spoken aloud.
 - **Animations**: backflip, sing (mic + floating notes), dance, wave, jump,
   spin, sleep, laugh, eat, drink, bath, dizzy fall, sad/happy, and different
-  poke reactions for head / body / belly. Blinking, look-at-touch, ear and
-  tail emotion, mouth moves when speaking.
+  poke reactions for head / body / belly. Spring squash-and-stretch, ear-flop
+  / tail-whip / belly-jiggle secondary motion, blended trick transitions,
+  blinking, look-at-touch plus autonomous glances, mouth moves when speaking.
+- **Walking**: Padi strolls around the room on his own (Wander), does fast
+  laps and hops (Zoomies), or stays put — Style panel, remembered. Tap the
+  floor and he walks there; Walk button, trick and chat command included.
 - **Care systems**: belly/happy/energy meters decaying over real time,
   feeding menu (free fish, suya, jollof, cake...), coins, XP, levels,
   trick unlocks, daily coins, time-aware greetings.
@@ -36,10 +40,11 @@ vendored locally — no external models, works offline after first load).
   words anywhere.
 
 ## Tests
-- `node test-unit.js` — 59 tests (command parser, chat/Pidgin, meters, XP, voice engine)
-- `node test-browser.js` — 26 tests (real 3D render pixel check, animations,
-  chat, feeding, customise, poke, voice cards + amplitude lip-sync, zero
-  emoji, overflow, screenshots)
+- `node test-unit.js` — 80 tests (command parser, chat/Pidgin, meters, XP, voice + animation engines)
+- `node test-browser.js` — 38 tests (real 3D render pixel check, animations,
+  chat, feeding, customise, poke, voice cards + amplitude lip-sync, walking /
+  squash springs / movement modes / floor tap, zero emoji, overflow,
+  screenshots)
 
 ## Publish steps (owner)
 1. Create empty public repo **`padi`** on GitHub (no README).

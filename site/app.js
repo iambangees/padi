@@ -7,7 +7,7 @@
 
   var DEFAULTS = {
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
-    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living",
+    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -34,6 +34,7 @@
   pet.setFur(state.fur, state.pattern);
   pet.setOutfit(state.outfit);
   pet.setRoom(state.room);
+  state.movement = pet.setMovement(state.movement || "wander");
   pet.start();
   window.__padi = { pet: pet, state: state };
 
@@ -73,7 +74,7 @@
   var ACTION_SFX = {
     backflip: "boing", jump: "boing", spin: "squeak", wave: "pop", hello: "pop",
     sing: "sing", dance: "dance", laugh: "squeak", eat: "munch", drink: "pop",
-    bath: "splash", fall: "thud", happy: "chime", pokeBelly: "purr",
+    bath: "splash", fall: "thud", happy: "chime", pokeBelly: "purr", walk: "pop",
     pokeHead: "squeak", pokeBody: "pop", sleep: "purr"
   };
 
@@ -170,6 +171,10 @@
       SFX.purr();
       say(state.pidgin ? "Belly rub! I love you die." : "Belly rubs. I love you.", false);
       gainXp(4, 4);
+    } else if (part === "floor") {
+      SFX.pop();
+      say(state.pidgin ? "I dey come! Wait for me small." : "Coming! Wait for me.", false);
+      gainXp(3, 2);
     } else if (part === "body") {
       doAction("pokeBody");
       say(state.pidgin ? "You poke me? Oya, poke back!" : "You poked me. Poke back!", false);
@@ -187,6 +192,7 @@
         dance: state.pidgin ? "Gbese! Dance with me!" : "Dance with me!",
         wave: state.pidgin ? "How far!" : "Hello hello!", jump: "Up we go!",
         bath: state.pidgin ? "Baf time! Mind the bubbles o." : "Bath time. Mind the bubbles.",
+        walk: state.pidgin ? "Oya, make I waka small." : "Stroll time. Watch my little legs.",
         sleep: state.pidgin ? "Make I sleep small..." : "Nap time..."
       };
       doAction(action);
@@ -226,7 +232,7 @@
 
   /* ---------- chat ---------- */
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
-    "How are you?", "I am bored", "Dance", "What can you do?"];
+    "How are you?", "Walk around", "I am bored", "Dance", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -523,7 +529,7 @@
   /* ---------- tricks ---------- */
   function renderTricks() {
     var grid = $("trickGrid"); grid.innerHTML = "";
-    var icons = { wave: "wave", jump: "jump", spin: "spin", dance: "dance",
+    var icons = { wave: "wave", walk: "footprints", jump: "jump", spin: "spin", dance: "dance",
       sing: "music", backflip: "flip", laugh: "laugh", fall: "sparkle" };
     Brain.TRICKS.forEach(function (trick) {
       var locked = state.level < trick.level;
@@ -581,6 +587,21 @@
       pet.setRoom(state.room);
       document.querySelectorAll("#roomRow .chip").forEach(function (c) { c.classList.toggle("selected", c === chip); });
       pet.play("jump"); save();
+    });
+  });
+  document.querySelectorAll("#movementRow .chip").forEach(function (chip) {
+    chip.classList.toggle("selected", chip.getAttribute("data-movement") === state.movement);
+    chip.addEventListener("click", function () {
+      state.movement = pet.setMovement(chip.getAttribute("data-movement"));
+      document.querySelectorAll("#movementRow .chip").forEach(function (c) {
+        c.classList.toggle("selected", c === chip);
+        c.setAttribute("aria-checked", String(c === chip));
+      });
+      if (state.movement === "zoomies") { pet.play("walk"); SFX.boing();
+        say(state.pidgin ? "Zoomies! Catch me if you fit!" : "Zoomies! Catch me if you can.", false); }
+      else if (state.movement === "wander") { pet.play("walk"); SFX.pop(); }
+      else { pet.play("wave"); }
+      gainXp(2, 1); save();
     });
   });
   $("petNameInput").value = state.petName;

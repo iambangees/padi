@@ -1,6 +1,7 @@
 /* Padi unit tests — brain logic. Run: node test-unit.js */
 const Brain = require("./site/brain.js");
 const Voice = require("./site/voice.js");
+const Anim = require("./site/anim.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -104,6 +105,48 @@ ok("robot/alien ring, echo/cave echo, phone bandpass",
    Voice.styleById("robot").ring>0 && Voice.styleById("alien").ring>0 &&
    Voice.styleById("echo").echo.wet>0 && Voice.styleById("cave").echo.time>Voice.styleById("echo").echo.time &&
    Voice.styleById("phone").highpass>=400 && Voice.styleById("phone").lowpass<=3400);
+
+// animation engine (Day 2)
+ok("walk command", Brain.parseCommand("walk around") === "walk");
+ok("come here command", Brain.parseCommand("come here") === "walk");
+ok("waka pidgin command", Brain.parseCommand("waka") === "walk");
+ok("walk chat action", Brain.chatReply("walk around", ctx).action === "walk");
+ok("walk trick level 1", Brain.TRICKS.some(t => t.action === "walk" && t.level === 1));
+ok("damp approaches without overshoot", (()=>{let x=0;for(let i=0;i<200;i++)x=Anim.damp(x,1,5,1/60);return x>0.99&&x<=1;})());
+ok("damp frame-rate independent", Math.abs(
+  Anim.damp(Anim.damp(0,1,4,1/30),1,4,1/30) -
+  (()=>{let x=0;for(let i=0;i<4;i++)x=Anim.damp(x,1,4,1/60);return x;})()) < 1e-9);
+ok("envelope zero at ends, full middle",
+  Anim.envelope(0,2)===0 && Anim.envelope(2,2)===0 && Anim.envelope(1,2)===1);
+ok("envelope smooth ramp", Anim.envelope(0.08,2)>0.2 && Anim.envelope(0.08,2)<0.8);
+ok("spring settles on target", (()=>{const s={x:0.7,v:0};for(let i=0;i<300;i++)Anim.springStep(s,1,150,9.2,1/60);return Math.abs(s.x-1)<0.005;})());
+ok("squash spring overshoots (jelly)", (()=>{const s={x:1,v:-2.6};let min=1,max=1;for(let i=0;i<120;i++){Anim.springStep(s,1,150,9.2,1/60);min=Math.min(min,s.x);max=Math.max(max,s.x);}return min<0.88&&max>1.02;})());
+ok("squash volume preserved", Math.abs(0.8*Math.pow(Anim.squashXZ(0.8),2)-1)<1e-9 &&
+  Anim.squashXZ(0.8)>1 && Anim.squashXZ(1.2)<1);
+ok("stretch rises with upward velocity",
+  Anim.stretchFromVelocity(3)>1.1 && Anim.stretchFromVelocity(0)===1 &&
+  Anim.stretchFromVelocity(99)<=1.22);
+ok("landing impulse scales + caps",
+  Anim.landingImpulse(-1)<0 && Anim.landingImpulse(-3)<Anim.landingImpulse(-1) &&
+  Anim.landingImpulse(-99)>=-3.4 && Anim.landingImpulse(2)===0);
+ok("walk legs oppose, arms counter", (()=>{const p=Anim.walkPose(Math.PI/2,1);
+  return p.legL>0.6&&p.legR<-0.6&&p.armL<0&&p.armR>0;})());
+ok("walk bob twice per cycle, zero amp still",
+  Anim.walkPose(0,1).bob>0.09 && Anim.walkPose(Math.PI,1).bob>0.09 &&
+  Anim.walkPose(1,0).legL===0 && Anim.walkPose(1,0).bob===0);
+ok("room clamp", (()=>{const c=Anim.clampToRoom(99,-99);
+  return c.x===Anim.BOUNDS.x&&c.z===Anim.BOUNDS.zMin;})());
+ok("wander target in room + far enough", (()=>{let seed=7;const rng=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  for(let i=0;i<40;i++){const t=Anim.pickTarget(rng,{x:0,z:0.2});
+    if(Math.abs(t.x)>Anim.BOUNDS.x||t.z<Anim.BOUNDS.zMin||t.z>Anim.BOUNDS.zMax)return false;
+    if(Math.hypot(t.x,t.z-0.2)<1.2)return false;}return true;})());
+ok("heading faces travel, clamped to camera",
+  Anim.headingFor(1,0.5)>0.5 && Anim.headingFor(-1,0.5)<-0.5 &&
+  Math.abs(Anim.headingFor(0,-5))<=0.78 && Anim.headingFor(0,0)===0);
+ok("angle delta wraps", Math.abs(Anim.angleDelta(3.1,-3.1))<0.1);
+ok("movement presets ordered", Anim.movementPreset("zoomies").speed>
+  Anim.movementPreset("wander").speed && Anim.movementPreset("stay").speed===0 &&
+  Anim.movementPreset("nope").label==="Wander");
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

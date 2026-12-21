@@ -49,7 +49,7 @@
     <div class="stage" id="stage">
       <canvas id="petCanvas" aria-label="Padi, your 3D pet. Tap his head, body or belly."></canvas>
       <div class="bubble" id="bubble" role="status" aria-live="polite"></div>
-      <div class="stage-hint" id="stageHint">Tap Padi — head, belly, anywhere</div>
+      <div class="stage-hint" id="stageHint">Tap Padi — or tap the floor, he walks there</div>
     </div>
   </main>
 
@@ -60,6 +60,7 @@
     <button class="act" data-action="dance"><span data-icon="dance" data-size="24"></span>Dance</button>
     <button class="act" data-action="wave"><span data-icon="wave" data-size="24"></span>Wave</button>
     <button class="act" data-action="jump"><span data-icon="jump" data-size="24"></span>Jump</button>
+    <button class="act" data-action="walk"><span data-icon="footprints" data-size="24"></span>Walk</button>
     <button class="act" id="btnJoke"><span data-icon="laugh" data-size="24"></span>Joke</button>
     <button class="act" data-action="bath"><span data-icon="bath" data-size="24"></span>Bath</button>
     <button class="act" data-action="sleep"><span data-icon="moon" data-size="24"></span>Sleep</button>
@@ -144,6 +145,13 @@
       <button class="chip" data-outfit="scarf">Scarf</button>
       <button class="chip" data-outfit="bow">Bow</button>
     </div>
+    <h3>Movement</h3>
+    <div class="chip-row" id="movementRow" role="radiogroup" aria-label="Movement style">
+      <button class="chip" data-movement="wander"><span data-icon="compass" data-size="15"></span> Wander</button>
+      <button class="chip" data-movement="stay"><span data-icon="home" data-size="15"></span> Stay put</button>
+      <button class="chip" data-movement="zoomies"><span data-icon="bolt" data-size="15"></span> Zoomies</button>
+    </div>
+    <p class="hint">Wander: Padi strolls around the room on his own. Zoomies: fast laps and hops. Tap the floor any time and he walks there.</p>
     <h3>Room</h3>
     <div class="chip-row" id="roomRow" role="radiogroup" aria-label="Room">
       <button class="chip selected" data-room="living">Living room</button>
@@ -169,6 +177,7 @@
 <script src="icons.js"></script>
 <script src="brain.js"></script>
 <script src="voice.js"></script>
+<script src="anim.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

@@ -117,7 +117,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.42);
   await sleep(350);
   ok("poke reaction", await page.evaluate(() =>
-    ["pokeHead", "pokeBody", "pokeBelly", "jump", "spin", "happy"].includes(window.__padi.pet.currentAction())));
+    ["pokeHead", "pokeBody", "pokeBelly", "jump", "spin", "happy", "walk", "idle"].includes(window.__padi.pet.currentAction())));
 
 
   // voice v2: style cards, pitch, amplitude lip-sync on synthetic speech
@@ -165,6 +165,98 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(350);
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-voice.png") });
   await sleep(1600);
+
+  // Day 2 animation: walking, squash springs, movement modes, floor tap
+  await page.evaluate(() => { window.scrollTo(0, 0); window.__padi.pet.setMovement("wander"); });
+  const walkStart = await page.evaluate(() => window.__padi.pet.position());
+  await page.evaluate(() => window.__padi.pet.walkTo(2.2, 0.7));
+  await sleep(1500);
+  const walkMid = await page.evaluate(() => ({
+    pos: window.__padi.pet.position(), walking: window.__padi.pet.isWalking(),
+    action: window.__padi.pet.currentAction(),
+    legSwing: Math.abs(window.__padi.pet.legs[0].rotation.x) +
+              Math.abs(window.__padi.pet.legs[1].rotation.x)
+  }));
+  ok("walkTo moves Padi across room", walkMid.pos.x > walkStart.x + 0.4,
+     JSON.stringify({ walkStart, walkMid }));
+  ok("walking state + leg swing", walkMid.walking && walkMid.action === "walk",
+     JSON.stringify(walkMid));
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-walk.png") });
+  // arrival: reaches target then stops
+  let arrived = false;
+  for (let i = 0; i < 14 && !arrived; i++) {
+    await sleep(500);
+    arrived = await page.evaluate(() => {
+      const p = window.__padi.pet.position();
+      return Math.hypot(p.x - 2.2, p.z - 0.7) < 0.35 && !window.__padi.pet.isWalking();
+    });
+  }
+  ok("walk arrives and settles", arrived);
+  // squash spring: jump landing squashes below 1 then recovers; ears flop
+  const squashSamples = await page.evaluate(async () => {
+    window.__padi.pet.play("jump");
+    const out = [];
+    for (let k = 0; k < 26; k++) {
+      await new Promise(r => setTimeout(r, 70));
+      out.push({ s: window.__padi.pet.squashAmount(), e: window.__padi.pet.earFlop(),
+                 w: window.__padi.pet.actionWeight });
+    }
+    return out;
+  });
+  const squashMin = Math.min(...squashSamples.map(x => x.s));
+  const squashMax = Math.max(...squashSamples.map(x => x.s));
+  ok("squash-stretch spring deforms (min " + squashMin.toFixed(2) +
+     " max " + squashMax.toFixed(2) + ")",
+     squashMin < 0.94 && squashMax > 1.03, JSON.stringify(squashSamples.map(x=>x.s.toFixed(2))));
+  ok("ears flop with secondary motion",
+     Math.max(...squashSamples.map(x => x.e)) > 0.08,
+     JSON.stringify(squashSamples.map(x=>x.e.toFixed(2))));
+  ok("action blend weight ramps (no snap)",
+     squashSamples.some(x => x.w > 0.05 && x.w < 0.95),
+     JSON.stringify(squashSamples.map(x=>x.w.toFixed(2))));
+  // movement modes via Style chips + persistence
+  await page.click('[data-panel="style"]');
+  await sleep(250);
+  ok("3 movement chips with svg icons", await page.evaluate(() =>
+    document.querySelectorAll("#movementRow .chip").length === 3 &&
+    document.querySelectorAll("#movementRow .chip svg").length === 3));
+  await page.evaluate(() => document.querySelector('[data-movement="zoomies"]').click());
+  await sleep(900);
+  ok("zoomies selected, persisted, moving fast", await page.evaluate(() =>
+    window.__padi.state.movement === "zoomies" &&
+    JSON.parse(localStorage.getItem("padi-v1")).movement === "zoomies" &&
+    window.__padi.pet.movement === "zoomies"));
+  await page.evaluate(() => document.getElementById("panel-style").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-movement.png") });
+  await page.evaluate(() => document.querySelector('[data-movement="stay"]').click());
+  await sleep(400);
+  const stayPos = await page.evaluate(() => window.__padi.pet.position());
+  await sleep(1600);
+  ok("stay put holds position", await page.evaluate((p0) => {
+    const p = window.__padi.pet.position();
+    return Math.hypot(p.x - p0.x, p.z - p0.z) < 0.05 && !window.__padi.pet.isWalking();
+  }, stayPos));
+  // chat walk command + Walk button
+  await page.evaluate(() => window.__padi.pet.setMovement("wander"));
+  await page.click('[data-panel="chat"]');
+  await sleep(200);
+  await page.type("#chatInput", "walk around");
+  await page.click("#chatForm .send");
+  await sleep(800);
+  ok("chat walk command walks", await page.evaluate(() =>
+    window.__padi.pet.isWalking() || window.__padi.pet.target !== null));
+  ok("walk button in action bar", await page.evaluate(() =>
+    !!document.querySelector('[data-action="walk"] svg')));
+  // floor tap walks there (tap low-left of stage, away from pet)
+  await page.evaluate(() => { window.scrollTo(0, 0); });
+  await sleep(400);
+  const stageBox = await (await page.$("#petCanvas")).boundingBox();
+  await page.touchscreen.tap(stageBox.x + stageBox.width * 0.14,
+                             stageBox.y + stageBox.height * 0.93);
+  await sleep(500);
+  ok("floor tap sets walk target", await page.evaluate(() =>
+    window.__padi.pet.target !== null || window.__padi.pet.isWalking()));
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

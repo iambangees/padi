@@ -22,7 +22,8 @@
     { action: "hello", words: ["hello", "hi", "hey", "how far", "howfar", "good morning", "good afternoon", "good evening"] },
     { action: "fall", words: ["fall", "fall down", "faint"] },
     { action: "sad", words: ["be sad", "cry"] },
-    { action: "happy", words: ["be happy", "cheer up", "smile"] }
+    { action: "happy", words: ["be happy", "cheer up", "smile"] },
+    { action: "walk", words: ["walk around", "come here", "walk", "waka", "zoomies", "run around"] }
   ];
 
   function normalize(s) {
@@ -171,8 +172,8 @@
                              : "Goodnight. Sleep well, we will talk tomorrow.", action: "sleep" };
     if (/what can you do|help|tricks|commands/.test(t))
       return { text: pidgin
-        ? "I fit do backflip, sing, dance, wave, jump, spin, sleep, laugh, chop and baf. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
-        : "I can backflip, sing, dance, wave, jump, spin, sleep, laugh, eat and take a bath. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
+        ? "I fit do backflip, sing, dance, wave, jump, spin, waka around the room, sleep, laugh, chop and baf. Tap the floor, I go waka come there. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
+        : "I can backflip, sing, dance, wave, jump, spin, walk around the room, sleep, laugh, eat and take a bath. Tap the floor and I will walk there. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
         action: "wave" };
     if (/pidgin/.test(t))
       return { text: pidgin ? "Na Pidgin we dey speak already. Correct!" : "Switch Pidgin mode on in my settings and watch me shine.", action: "dance" };
@@ -194,6 +195,7 @@
         fall: pidgin ? "I don fall o..." : "Down I go...",
         sad: pidgin ? "I dey sad small..." : "A little sad now...",
         happy: pidgin ? "I happy die!" : "So happy!",
+        walk: pidgin ? "Oya, make I waka small. Watch my legs!" : "Okay, stroll time. Watch my little legs go.",
         hello: greetingForHour(typeof ctx.hour === "number" ? ctx.hour : 12, pidgin, user),
         joke: pick(pidgin ? JOKES_PIDGIN : JOKES, seed)
       };
@@ -249,6 +251,7 @@
 
   var TRICKS = [
     { action: "wave", name: "Wave", level: 1 },
+    { action: "walk", name: "Walk around", level: 1 },
     { action: "jump", name: "Jump", level: 1 },
     { action: "spin", name: "Spin", level: 1 },
     { action: "dance", name: "Dance", level: 1 },

@@ -39,6 +39,8 @@
     sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
     waveform: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     replay: '<path d="M4 10a8 8 0 1 1-1 6"/><path d="M3 4v6h6"/><path d="M10 9.5l5 2.5-5 2.5z"/>',
+    footprints: '<path d="M8 4.5c1.6 0 2.7 1.8 2.7 4S9.6 12.5 8 12.5 5.3 10.7 5.3 8.5 6.4 4.5 8 4.5z"/><path d="M6.2 15.5c1.4.2 2.3 1.4 2.1 2.7-.2 1.2-1.3 2-2.6 1.8-1.4-.2-2.3-1.4-2.1-2.7.2-1.2 1.3-2 2.6-1.8z"/><path d="M16.5 10.5c1.6 0 2.7 1.8 2.7 4s-1.1 4-2.7 4-2.7-1.8-2.7-4 1.1-4 2.7-4z"/><path d="M14.7 21.2c1.4.2 2.3 1.2 2.1 2.4" opacity="0"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/><circle cx="12" cy="12" r=".6" fill="currentColor"/>',
     bed: '<path d="M3 18v-8M3 14h18v4M3 16h18M6.5 14v-2.5h4V14"/><circle cx="8" cy="10" r="1.6"/>'
   };
   function icon(name, size) {
