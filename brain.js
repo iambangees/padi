@@ -103,6 +103,37 @@
     return "low";
   }
 
+  /* Facial expressions (Day 3): chat can ask for a face directly. */
+  var FACE_WORDS = [
+    ["joyful", ["joyful", "very happy", "big smile"]],
+    ["love", ["in love", "love face", "heart eyes"]],
+    ["surprised", ["surprised", "surprise me", "shock face", "shocked"]],
+    ["curious", ["curious", "curious face"]],
+    ["playful", ["playful", "wink", "tongue out", "silly face"]],
+    ["shy", ["shy", "blush"]],
+    ["proud", ["proud", "champion face"]],
+    ["content", ["content", "calm face", "relaxed face"]],
+    ["sleepy", ["sleepy face", "look sleepy"]],
+    ["sad", ["sad face", "look sad"]],
+    ["worried", ["worried", "worry face"]],
+    ["grumpy", ["grumpy", "vex face", "angry face", "look angry"]]
+  ];
+  var FACE_IDS = ["joyful", "love", "surprised", "curious", "playful",
+    "shy", "proud", "content", "sleepy", "sad", "worried", "grumpy"];
+  function parseExpression(text) {
+    var t = " " + normalize(text) + " ";
+    if (/make a face|show me a face|funny face|any face/.test(t)) return "any";
+    var best = null;
+    FACE_WORDS.forEach(function (pair) {
+      pair[1].forEach(function (w) {
+        if (t.indexOf(" " + w + " ") !== -1 || t.indexOf(" " + w) !== -1) {
+          if (!best || w.length > best.len) best = { id: pair[0], len: w.length };
+        }
+      });
+    });
+    return best ? best.id : null;
+  }
+
   /* ctx: {petName,userName,pidgin,meters,hour,seed}
      returns {text, action?, setUserName?, setPetName?} */
   function chatReply(input, ctx) {
@@ -118,14 +149,14 @@
       var nm = m[1].charAt(0).toUpperCase() + m[1].slice(1);
       return { text: pidgin ? "Na " + nm + " be your name? Correct, I don save am. Nice to meet you, " + nm + "!"
                              : "Your name is " + nm + "? Saved. Nice to properly meet you, " + nm + "!",
-               setUserName: nm, action: "wave" };
+               setUserName: nm, action: "wave", expression: "shy" };
     }
     m = t.match(/your name is ([a-z]+)/) || t.match(/call you ([a-z]+)/);
     if (m) {
       var pn = m[1].charAt(0).toUpperCase() + m[1].slice(1);
       return { text: pidgin ? pn + "? I like am! From today na " + pn + " be my name."
                              : pn + "? I love it. From today, my name is " + pn + ".",
-               setPetName: pn, action: "jump" };
+               setPetName: pn, action: "jump", expression: "joyful" };
     }
     if (/what is your name|who are you|wetin be your name/.test(t))
       return { text: pidgin ? "Na " + pet + " be my name, your personal phone padi. I fit talk, sing, dance, even do backflip."
@@ -140,10 +171,11 @@
         sleepy: pidgin ? "Sleep dey catch me. Make I rest small, then we go play." : "Sleepy. Let me rest a little, then we play properly.",
         low: pidgin ? "I no too dey okay. Food, play and rest — I need all of dem." : "Not my best. I need food, play and rest."
       }[mood];
-      return { text: moodText, action: mood === "great" ? "jump" : null };
+      return { text: moodText, action: mood === "great" ? "jump" : null,
+        expression: { great: "joyful", good: "content", okay: "curious", hungry: "worried", sleepy: "sleepy", low: "sad" }[mood] };
     }
     if (/joke|funny|make me laugh/.test(t))
-      return { text: pick(pidgin ? JOKES_PIDGIN : JOKES, seed), action: "laugh" };
+      return { text: pick(pidgin ? JOKES_PIDGIN : JOKES, seed), action: "laugh", expression: "joyful" };
     if (/riddle/.test(t)) {
       var r = pick(RIDDLES, seed);
       return { text: r.q + " ... " + r.a, action: "spin" };
@@ -157,26 +189,46 @@
         action: "backflip" };
     if (/i love you|love you/.test(t))
       return { text: pidgin ? "Aww. I love you too, my person. Na you be my best padi."
-                             : "Aww. I love you too. You are my favourite human.", action: "jump" };
+                             : "Aww. I love you too. You are my favourite human.", action: "jump", expression: "love" };
     if (/sad|tired|stress|bad day|depressed|cry/.test(t))
       return { text: pidgin ? "Sorry o. Come, make I dance small for you, e go better. I dey here."
-                             : "I am sorry. Come here. Let me dance a little for you. I am right here.", action: "dance" };
+                             : "I am sorry. Come here. Let me dance a little for you. I am right here.", action: "dance", expression: "worried" };
     if (/bored/.test(t))
       return { text: pidgin ? "Bored? No wahala. Watch this backflip, then tell me joke or dance."
-                             : "Bored? No problem. Watch this backflip, then ask me for a joke or a dance.", action: "backflip" };
+                             : "Bored? No problem. Watch this backflip, then ask me for a joke or a dance.", action: "backflip", expression: "playful" };
     if (/thank/.test(t))
       return { text: pidgin ? "Na you I suppose thank. You dey take care of me well."
-                             : "You are welcome. Thank you for taking care of me.", action: "wave" };
+                             : "You are welcome. Thank you for taking care of me.", action: "wave", expression: "love" };
     if (/bye|goodnight|good night/.test(t))
       return { text: pidgin ? "Goodnight o. Sleep well, we go talk tomorrow."
-                             : "Goodnight. Sleep well, we will talk tomorrow.", action: "sleep" };
+                             : "Goodnight. Sleep well, we will talk tomorrow.", action: "sleep", expression: "sleepy" };
     if (/what can you do|help|tricks|commands/.test(t))
       return { text: pidgin
-        ? "I fit do backflip, sing, dance, wave, jump, spin, waka around the room, sleep, laugh, chop and baf. Tap the floor, I go waka come there. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
-        : "I can backflip, sing, dance, wave, jump, spin, walk around the room, sleep, laugh, eat and take a bath. Tap the floor and I will walk there. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
+        ? "I fit do backflip, sing, dance, wave, jump, spin, waka around the room, sleep, laugh, chop and baf. I get 12 faces sef: tell me make a face, or be grumpy, wink, surprise me. Tap the floor, I go waka come there. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
+        : "I can backflip, sing, dance, wave, jump, spin, walk around the room, sleep, laugh, eat and take a bath. I have 12 faces too: ask me to make a face, or say be grumpy, wink, or surprise me. Tap the floor and I will walk there. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
         action: "wave" };
     if (/pidgin/.test(t))
       return { text: pidgin ? "Na Pidgin we dey speak already. Correct!" : "Switch Pidgin mode on in my settings and watch me shine.", action: "dance" };
+
+    var faceReq = parseExpression(input);
+    if (faceReq) {
+      var faceId = faceReq === "any" ? pick(FACE_IDS, seed) : faceReq;
+      var faceLines = {
+        joyful: pidgin ? "See my joyful face! Joy full everywhere." : "Joyful face. Joy everywhere.",
+        love: pidgin ? "Heart eyes for you, my person." : "Heart eyes, just for you.",
+        surprised: pidgin ? "Wetin?! Surprise face don land." : "What?! Surprised face, delivered.",
+        curious: pidgin ? "Curious face. Wetin dey happen?" : "Curious face. What is happening?",
+        playful: pidgin ? "Wink wink. Playful Padi dey here." : "Wink. Playful Padi at your service.",
+        shy: pidgin ? "Shy face... no look me like that." : "Shy face... do not look at me like that.",
+        proud: pidgin ? "Proud face. Champion no dey hide." : "Proud face. A champion does not hide.",
+        content: pidgin ? "Content face. Life dey sweet." : "Content face. Life is sweet.",
+        sleepy: pidgin ? "Sleepy face. Eye dey heavy." : "Sleepy face. My eyes are heavy.",
+        sad: pidgin ? "Sad face... but small hug go fix am." : "Sad face... but a small hug fixes it.",
+        worried: pidgin ? "Worried face. Hope everything dey okay." : "Worried face. I hope everything is okay.",
+        grumpy: pidgin ? "Grumpy face. Hmph. No disturb." : "Grumpy face. Hmph. No disturbance."
+      };
+      return { text: faceLines[faceId], action: null, expression: faceId };
+    }
 
     var action = parseCommand(input);
     if (action) {
@@ -199,7 +251,8 @@
         hello: greetingForHour(typeof ctx.hour === "number" ? ctx.hour : 12, pidgin, user),
         joke: pick(pidgin ? JOKES_PIDGIN : JOKES, seed)
       };
-      return { text: lines[action] || "Okay!", action: action === "hello" ? "wave" : action };
+      return { text: lines[action] || "Okay!", action: action === "hello" ? "wave" : action,
+               expression: { happy: "joyful", sad: "sad", laugh: "joyful", sleep: "sleepy", fall: "surprised" }[action] || null };
     }
 
     var fallbacks = pidgin ? [
@@ -262,7 +315,7 @@
   ];
 
   return {
-    parseCommand: parseCommand, chatReply: chatReply, greetingForHour: greetingForHour,
+    parseCommand: parseCommand, parseExpression: parseExpression, FACE_IDS: FACE_IDS, chatReply: chatReply, greetingForHour: greetingForHour,
     moodOf: moodOf, decayMeters: decayMeters, addXp: addXp, xpForLevel: xpForLevel,
     clamp: clamp, FOODS: FOODS, TRICKS: TRICKS, JOKES: JOKES
   };

@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -30,7 +30,7 @@
   }
 
   /* ---------- 3D pet ---------- */
-  var pet = new window.PadiPet($("petCanvas"), { onPoke: onPoke });
+  var pet = new window.PadiPet($("petCanvas"), { onPoke: onPoke, onExpression: renderEmotion });
   pet.setFur(state.fur, state.pattern);
   pet.setOutfit(state.outfit);
   pet.setRoom(state.room);
@@ -172,6 +172,7 @@
       say(state.pidgin ? "Belly rub! I love you die." : "Belly rubs. I love you.", false);
       gainXp(4, 4);
     } else if (part === "floor") {
+      pet.setExpression("curious", 2.4);
       SFX.pop();
       say(state.pidgin ? "I dey come! Wait for me small." : "Coming! Wait for me.", false);
       gainXp(3, 2);
@@ -232,7 +233,7 @@
 
   /* ---------- chat ---------- */
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
-    "How are you?", "Walk around", "I am bored", "Dance", "What can you do?"];
+    "How are you?", "Walk around", "Make a face", "I am bored", "Dance", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -248,6 +249,7 @@
     if (reply.setUserName) { state.userName = reply.setUserName; $("userNameInput").value = reply.setUserName; }
     if (reply.setPetName) { state.petName = reply.setPetName; $("petNameInput").value = reply.setPetName; }
     if (reply.action) doAction(reply.action);
+    if (reply.expression) pet.setExpression(reply.expression, 4.5);
     say(reply.text);
     gainXp(5, 2);
     renderMeters(); save();
@@ -549,6 +551,44 @@
     });
   }
 
+  /* ---------- faces (Day 3) ---------- */
+  function renderEmotion(name) {
+    var def = Face.expressionById(name || pet.expression());
+    var pill = $("emotionPill");
+    pill.innerHTML = Icons.icon(def.icon, 16) + "<span></span>";
+    pill.children[1].textContent = def.name;
+    pill.classList.remove("pop");
+    void pill.offsetWidth;
+    pill.classList.add("pop");
+    setTimeout(function () { pill.classList.remove("pop"); }, 200);
+    document.querySelectorAll(".face-btn").forEach(function (b) {
+      var on = b.getAttribute("data-face") === def.id;
+      b.classList.toggle("selected", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+  var FACE_SFX = { joyful: "chime", love: "purr", surprised: "squeak",
+    curious: "pop", playful: "squeak", shy: "pop", proud: "chime",
+    content: "purr", sleepy: "purr", sad: "pop", worried: "pop", grumpy: "thud" };
+  Face.EXPRESSIONS.forEach(function (def) {
+    var b = document.createElement("button");
+    b.className = "face-btn"; b.type = "button";
+    b.setAttribute("data-face", def.id);
+    b.setAttribute("aria-pressed", "false");
+    b.innerHTML = Icons.icon(def.icon, 26) + "<b></b><span></span>";
+    b.children[1].textContent = def.name;
+    b.children[2].textContent = def.desc;
+    b.addEventListener("click", function () {
+      pet.setExpression(def.id, 4.5);
+      if (FACE_SFX[def.id]) SFX[FACE_SFX[def.id]]();
+      say(state.pidgin ? def.pidgin : def.line, false);
+      gainXp(3, 2);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    $("faceGrid").appendChild(b);
+  });
+  renderEmotion(pet.expression());
+
   /* ---------- style ---------- */
   var FUR_COLOURS = {
     orange: "#f59e4c", grey: "#9aa7b8", cream: "#f3ddba", black: "#3a3f4a",
@@ -634,6 +674,7 @@
   }, 450);
   window.__padi.handleChat = handleChat;
   window.__padi.voice = Voice;
+  window.__padi.face = Face;
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
 

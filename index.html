@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character who talks back, sings, dances, backflips, chats in English or Pidgin, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, sings, dances, backflips, walks around his room, chats in English or Pidgin, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -49,6 +49,7 @@
     <div class="stage" id="stage">
       <canvas id="petCanvas" aria-label="Padi, your 3D pet. Tap his head, body or belly."></canvas>
       <div class="bubble" id="bubble" role="status" aria-live="polite"></div>
+      <div class="emotion-pill" id="emotionPill" aria-label="Current expression"></div>
       <div class="stage-hint" id="stageHint">Tap Padi — or tap the floor, he walks there</div>
     </div>
   </main>
@@ -130,6 +131,9 @@
   <section class="panel" id="panel-tricks" role="tabpanel" hidden>
     <p class="hint">Tricks unlock as Padi levels up. Tap one to perform it.</p>
     <div class="trick-grid" id="trickGrid"></div>
+    <h3>Faces</h3>
+    <p class="hint">Twelve expressions, blended live on his face. His mood picks the resting face; tricks, pokes and chat change it too. Try saying: be grumpy, wink, surprise me.</p>
+    <div class="face-grid" id="faceGrid" role="group" aria-label="Facial expressions"></div>
   </section>
 
   <section class="panel" id="panel-style" role="tabpanel" hidden>
@@ -178,6 +182,7 @@
 <script src="brain.js"></script>
 <script src="voice.js"></script>
 <script src="anim.js"></script>
+<script src="face.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>
