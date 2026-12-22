@@ -258,6 +258,104 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("floor tap sets walk target", await page.evaluate(() =>
     window.__padi.pet.target !== null || window.__padi.pet.isWalking()));
 
+  // Day 3 faces: picker, blended rig, chat faces, mood baseline
+  await page.click('[data-panel="tricks"]');
+  await sleep(250);
+  ok("12 face buttons with svg icons", await page.evaluate(() =>
+    document.querySelectorAll(".face-btn").length === 12 &&
+    document.querySelectorAll(".face-btn svg").length === 12));
+  await page.evaluate(() => document.querySelector('[data-face="surprised"]').click());
+  await sleep(850);
+  const surprised = await page.evaluate(() => ({
+    expr: window.__padi.pet.expression(),
+    params: window.__padi.pet.faceParams(),
+    pill: document.getElementById("emotionPill").innerText,
+    mark: window.__padi.pet.markBang.visible,
+    mouthO: window.__padi.pet.mouthO.visible,
+    selected: document.querySelector('[data-face="surprised"]').classList.contains("selected")
+  }));
+  ok("surprised face: wide eyes, O mouth, brows up, bang mark",
+     surprised.expr === "surprised" && surprised.params.browY > 0.8 &&
+     surprised.params.mouthRound > 0.8 && surprised.params.eyeOpen > 1.2 &&
+     surprised.mark && surprised.mouthO, JSON.stringify(surprised));
+  ok("emotion pill + selected card update",
+     /Surprised/.test(surprised.pill) && surprised.selected, surprised.pill);
+  await page.evaluate(() => document.querySelector('[data-face="love"]').click());
+  await sleep(1100);
+  const love = await page.evaluate(() => ({
+    expr: window.__padi.pet.expression(),
+    params: window.__padi.pet.faceParams(),
+    hearts: window.__padi.pet.hearts.visible,
+    heartPupil: window.__padi.pet.heartPupils[0].visible
+  }));
+  ok("love face: heart eyes, blush, floating hearts",
+     love.expr === "love" && love.params.heartEyes > 0.8 &&
+     love.params.cheek > 0.9 && love.hearts && love.heartPupil,
+     JSON.stringify(love));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(400);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-faces.png") });
+  // expressions melt, never snap: sad -> joyful passes through middle
+  const melt = await page.evaluate(async () => {
+    const pet = window.__padi.pet;
+    pet.setExpression("sad", 5);
+    await new Promise(r => setTimeout(r, 900));
+    const sadCurve = pet.faceParams().mouthCurve;
+    pet.setExpression("joyful", 5);
+    await new Promise(r => setTimeout(r, 130));
+    const midCurve = pet.faceParams().mouthCurve;
+    await new Promise(r => setTimeout(r, 900));
+    return { sadCurve, midCurve, joyCurve: pet.faceParams().mouthCurve,
+             happyEyes: pet.faceParams().happyEyes };
+  });
+  ok("expressions blend through middle (no snap)",
+     melt.sadCurve < -0.8 && melt.midCurve > melt.sadCurve &&
+     melt.midCurve < 0.9 && melt.joyCurve > 0.9 && melt.happyEyes > 0.8,
+     JSON.stringify(melt));
+  // playful wink asymmetry + tongue
+  await page.evaluate(() => window.__padi.pet.setExpression("playful", 5));
+  await sleep(850);
+  ok("playful wink + tongue out", await page.evaluate(() => {
+    const pet = window.__padi.pet;
+    return pet.eyes[1].scale.y < pet.eyes[0].scale.y * 0.45 &&
+      pet.tongue.visible && pet.faceParams().wink > 0.85;
+  }));
+  // chat asks for a face
+  await page.click('[data-panel="chat"]');
+  await sleep(200);
+  await page.type("#chatInput", "be grumpy");
+  await page.click("#chatForm .send");
+  await sleep(850);
+  const grumpy = await page.evaluate(() => ({
+    expr: window.__padi.pet.expression(),
+    params: window.__padi.pet.faceParams(),
+    vein: window.__padi.pet.vein.visible
+  }));
+  ok("chat grumpy face: brows down + anger vein",
+     grumpy.expr === "grumpy" && grumpy.params.browTilt < -0.8 && grumpy.vein,
+     JSON.stringify(grumpy));
+  // action reaction face + melt back to mood baseline
+  ok("belly poke = love face", await page.evaluate(() => {
+    window.__padi.pet.play("pokeBelly");
+    return window.__padi.pet.expression() === "love";
+  }));
+  await page.evaluate(() => {
+    /* meters agree with the mood so the 60s decay tick cannot flip it */
+    window.__padi.state.meters = { hunger: 30, happiness: 20, energy: 30 };
+    window.__padi.pet.setMood("low");
+    window.__padi.pet.setExpression("joyful", 0.3);
+  });
+  await sleep(1000);
+  ok("transient face melts back to mood baseline (low = sad)",
+     await page.evaluate(() => window.__padi.pet.expression() === "sad"));
+  await page.evaluate(() => {
+    window.__padi.state.meters = { hunger: 60, happiness: 60, energy: 60 };
+    window.__padi.pet.setMood("good");
+  });
+  await sleep(300);
+  ok("good mood baseline is content",
+     await page.evaluate(() => window.__padi.pet.expression() === "content"));
+
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
     parseFloat(document.getElementById("meterHunger").style.width) > 0));

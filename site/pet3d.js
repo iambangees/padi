@@ -5,6 +5,7 @@
   "use strict";
   var T = window.THREE;
   var Anim = window.PadiAnim;
+  var Face = window.PadiFace;
 
   function mat(color, opts) {
     return new T.MeshStandardMaterial(Object.assign(
@@ -67,11 +68,73 @@
     return sp;
   }
 
+  /* Drawn-shape sprites (hearts, sparkles) — no emoji, no font glyphs. */
+  function shapeTexture(draw) {
+    var c = document.createElement("canvas"); c.width = c.height = 128;
+    draw(c.getContext("2d"));
+    return new T.CanvasTexture(c);
+  }
+  function heartTexture() {
+    return shapeTexture(function (g) {
+      g.fillStyle = "#ff7ba5";
+      g.beginPath();
+      g.moveTo(64, 112);
+      g.bezierCurveTo(10, 74, 14, 26, 40, 20);
+      g.bezierCurveTo(56, 16, 64, 28, 64, 40);
+      g.bezierCurveTo(64, 28, 72, 16, 88, 20);
+      g.bezierCurveTo(114, 26, 118, 74, 64, 112);
+      g.fill();
+    });
+  }
+  function sparkleTexture() {
+    return shapeTexture(function (g) {
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.moveTo(64, 4); g.quadraticCurveTo(72, 52, 124, 64);
+      g.quadraticCurveTo(72, 76, 64, 124);
+      g.quadraticCurveTo(56, 76, 4, 64);
+      g.quadraticCurveTo(56, 52, 64, 4);
+      g.fill();
+    });
+  }
+  function heartMesh(size, color) {
+    var sh = new T.Shape();
+    sh.moveTo(0, -0.5);
+    sh.bezierCurveTo(-0.62, -0.08, -0.5, 0.42, -0.24, 0.46);
+    sh.bezierCurveTo(-0.08, 0.48, 0, 0.36, 0, 0.24);
+    sh.bezierCurveTo(0, 0.36, 0.08, 0.48, 0.24, 0.46);
+    sh.bezierCurveTo(0.5, 0.42, 0.62, -0.08, 0, -0.5);
+    var m = mesh(new T.ShapeGeometry(sh, 12),
+      mat(color, { roughness: 0.35, side: T.DoubleSide }));
+    m.scale.set(size, size, 1); m.castShadow = false;
+    return m;
+  }
+  function starMesh(size, color) {
+    var sh = new T.Shape();
+    for (var i = 0; i < 10; i++) {
+      var r = i % 2 ? 0.22 : 0.5, a = Math.PI / 2 + i * Math.PI / 5;
+      var x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y);
+    }
+    sh.closePath();
+    var m = mesh(new T.ShapeGeometry(sh),
+      mat(color, { roughness: 0.3, emissive: 0x8a5a00, emissiveIntensity: 0.35, side: T.DoubleSide }));
+    m.scale.set(size, size, 1); m.castShadow = false;
+    return m;
+  }
+
   function PadiPet(canvas, opts) {
     opts = opts || {};
     this.canvas = canvas;
     this.onPoke = opts.onPoke || function () {};
+    this.onExpression = opts.onExpression || function () {};
     this.mood = "good";
+    /* Day 3 facial expression state: blended parameter rig. */
+    this.expressionName = "content";
+    this.expressionTimer = 0;
+    this.faceCurrent = Face.paramsFor("content", 0.8);
+    this.faceTarget = Face.paramsFor("content", 0.8);
+    this.heartsAction = false;
     this.speaking = false;
     this.mouthLevel = null; this._mouthSmooth = 0;
     this.action = null;
@@ -305,12 +368,29 @@
     this.mouth = mesh(new T.TorusGeometry(0.17, 0.045, 8, 20, Math.PI), this.mats.dark, 0, -0.52, 1.12);
     this.mouth.rotation.z = Math.PI; this.mouth.castShadow = false;
     head.add(this.mouth);
-    this.mouthOpen = sphere(0.16, mat(0x8a3b4d), 0, -0.62, 1.08, 1, 0.4, 0.5);
+    this.mouthOpen = sphere(0.16, mat(0x8a3b4d), 0, -0.58, 1.15, 1, 0.4, 0.45);
     this.mouthOpen.visible = false; head.add(this.mouthOpen);
-    // cheeks
+    /* Day 3 mouth shapes: flat line, O mouth, tongue, teeth. */
+    this.mouthLine = mesh(new T.CylinderGeometry(0.035, 0.035, 0.38, 10),
+      this.mats.dark, 0, -0.58, 1.14);
+    this.mouthLine.rotation.z = Math.PI / 2;
+    this.mouthLine.castShadow = false; this.mouthLine.visible = false;
+    head.add(this.mouthLine);
+    this.mouthO = mesh(new T.TorusGeometry(0.115, 0.042, 10, 22),
+      this.mats.dark, 0, -0.6, 1.14);
+    this.mouthO.castShadow = false; this.mouthO.visible = false;
+    head.add(this.mouthO);
+    this.tongue = sphere(0.15, mat(0xff8fab, { roughness: 0.45 }), 0, -0.74, 1.1, 1, 0.45, 0.5);
+    this.tongue.rotation.x = 0.35; this.tongue.castShadow = false;
+    this.tongue.visible = false; head.add(this.tongue);
+    this.teeth = mesh(new T.BoxGeometry(0.3, 0.11, 0.05), this.mats.white, 0, -0.5, 1.16);
+    this.teeth.castShadow = false; this.teeth.visible = false;
+    head.add(this.teeth);
+    // cheeks (blush strength is an expression channel)
+    this.cheeks = [];
     [-1, 1].forEach(function (side) {
       var ch = sphere(0.2, this.mats.cheek, 0.72 * side, -0.38, 0.82, 1, 0.7, 0.4);
-      ch.castShadow = false; head.add(ch);
+      ch.castShadow = false; head.add(ch); this.cheeks.push(ch);
     }, this);
     // whiskers
     var whiskerMat = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 });
@@ -321,26 +401,94 @@
         head.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), whiskerMat));
       }
     });
-    // eyes
-    this.eyes = []; this.pupils = [];
+    // eyes: white + gaze group (iris/pupil/glint or heart/star pupils),
+    // happy-arc closed eyes and fur eyelids are expression channels.
+    this.eyes = []; this.pupils = []; this.irises = [];
+    this.gazeGroups = []; this.heartPupils = []; this.starPupils = [];
+    this.happyArcs = []; this.lids = [];
     [-1, 1].forEach(function (side) {
       var eye = new T.Group(); eye.position.set(0.42 * side, 0.18, 0.94);
       var white = sphere(0.27, this.mats.white, 0, 0, 0, 0.9, 1.15, 0.55);
       white.name = "head"; eye.add(white);
+      var gaze = new T.Group(); eye.add(gaze); this.gazeGroups.push(gaze);
       var iris = sphere(0.16, mat(0x3a7bd5, { roughness: 0.25 }), 0, 0, 0.1, 0.9, 1.15, 0.5);
-      eye.add(iris);
+      gaze.add(iris); this.irises.push(iris);
       var pupil = sphere(0.085, this.mats.dark, 0, 0, 0.17, 0.8, 1.3, 0.5);
-      eye.add(pupil); this.pupils.push(pupil);
+      gaze.add(pupil); this.pupils.push(pupil);
       var glint = sphere(0.045, this.mats.white, 0.06, 0.09, 0.22);
-      glint.castShadow = false; eye.add(glint);
+      glint.castShadow = false; gaze.add(glint);
+      var heart = heartMesh(0.34, 0xff5c8f);
+      heart.position.set(0, 0.02, 0.24); heart.visible = false;
+      gaze.add(heart); this.heartPupils.push(heart);
+      var star = starMesh(0.36, 0xff9f1c);
+      star.position.set(0, 0, 0.24); star.visible = false;
+      gaze.add(star); this.starPupils.push(star);
       head.add(eye); this.eyes.push(eye);
+      var arc = mesh(new T.TorusGeometry(0.19, 0.045, 8, 20, Math.PI),
+        this.mats.dark, 0.42 * side, 0.13, 1.13);
+      arc.castShadow = false; arc.visible = false;
+      head.add(arc); this.happyArcs.push(arc);
+      var lid = sphere(0.27, this.mats.fur, 0.42 * side, 0.55, 0.96, 0.95, 0.3, 0.5);
+      lid.castShadow = false; head.add(lid); this.lids.push(lid);
     }, this);
     // brows
     this.brows = [];
     [-1, 1].forEach(function (side) {
-      var brow = mesh(new T.BoxGeometry(0.34, 0.07, 0.06), this.mats.stripe, 0.42 * side, 0.58, 0.98);
+      var brow = mesh(new T.BoxGeometry(0.34, 0.055, 0.06), this.mats.stripe, 0.42 * side, 0.58, 0.98);
       brow.rotation.z = -0.12 * side; head.add(brow); this.brows.push(brow);
     }, this);
+    /* Day 3 face props: tears, sweat drop, anger vein, sparkles, ? / ! */
+    function droplet(color, size) {
+      var g = new T.Group();
+      var m = mat(color, { transparent: true, opacity: 0, roughness: 0.15 });
+      var bodyD = sphere(size, m, 0, 0, 0, 0.8, 1.15, 0.6);
+      bodyD.castShadow = false; g.add(bodyD);
+      var tip = mesh(new T.ConeGeometry(size * 0.72, size * 1.7, 12), m, 0, size * 1.25, 0);
+      tip.castShadow = false; g.add(tip);
+      g.userData.mat = m;
+      return g;
+    }
+    this.tears = [];
+    [-1, 1].forEach(function (side) {
+      var tear = droplet(0x7fc8f8, 0.085);
+      tear.position.set(0.5 * side, -0.16, 1.06);
+      tear.visible = false; head.add(tear); this.tears.push(tear);
+    }, this);
+    this.sweat = droplet(0x9fd8ef, 0.11);
+    this.sweat.position.set(0.94, 0.66, 0.8);
+    this.sweat.rotation.z = -0.35; this.sweat.visible = false;
+    head.add(this.sweat);
+    this.vein = new T.Group();
+    var veinMat = mat(0xe2607a, { transparent: true, opacity: 0, roughness: 0.4 });
+    [0.7, -0.7].forEach(function (rz) {
+      var bar = mesh(new T.CylinderGeometry(0.045, 0.045, 0.36, 10), veinMat, 0, 0, 0);
+      bar.rotation.z = rz; bar.castShadow = false;
+      var capA = sphere(0.055, veinMat, Math.sin(rz) * -0.18, Math.cos(rz) * 0.18, 0);
+      var capB = sphere(0.055, veinMat, Math.sin(rz) * 0.18, Math.cos(rz) * -0.18, 0);
+      capA.castShadow = capB.castShadow = false;
+      this.vein.add(bar); this.vein.add(capA); this.vein.add(capB);
+    }, this);
+    this.vein.position.set(-0.66, 0.8, 1.0);
+    this.vein.visible = false; this.veinMat = veinMat;
+    head.add(this.vein);
+    this.sparkles = [];
+    var sparkTex = sparkleTexture();
+    [[-1.08, 0.78, 0.5], [1.08, 0.78, 0.5], [-0.92, -0.08, 0.72], [0.92, -0.08, 0.72]]
+      .forEach(function (pos, i) {
+        var sp = new T.Sprite(new T.SpriteMaterial({
+          map: sparkTex, color: i % 2 ? 0xffd166 : 0xfff3b0,
+          transparent: true, opacity: 0, depthWrite: false }));
+        sp.position.set(pos[0], pos[1], pos[2]);
+        sp.scale.set(0.36, 0.36, 1); sp.visible = false;
+        sp.userData.seed = i * 1.7;
+        head.add(sp); this.sparkles.push(sp);
+      }, this);
+    this.markQ = textSprite("?", "#ffd166", 0.62);
+    this.markQ.position.set(1.04, 1.06, 0.55); this.markQ.visible = false;
+    head.add(this.markQ);
+    this.markBang = textSprite("!", "#ff7b7b", 0.62);
+    this.markBang.position.set(1.04, 1.06, 0.55); this.markBang.visible = false;
+    head.add(this.markBang);
     // ears
     this.ears = [];
     [-1, 1].forEach(function (side) {
@@ -447,7 +595,9 @@
     this.scene.add(this.zzz);
     this.dizzy = new T.Group();
     for (var d = 0; d < 3; d++) {
-      var star = textSprite("★", "#ffd166", 0.5);
+      var star = new T.Sprite(new T.SpriteMaterial({
+        map: sparkleTexture(), color: 0xffd166, transparent: true, depthWrite: false }));
+      star.scale.set(0.5, 0.5, 1);
       star.userData.angle = d * (Math.PI * 2 / 3);
       this.dizzy.add(star);
     }
@@ -455,8 +605,11 @@
     this.scene.add(this.dizzy);
     // hearts (love / poke belly)
     this.hearts = new T.Group();
+    var heartTex = heartTexture();
     for (var h = 0; h < 5; h++) {
-      var heart = textSprite("♥", "#ff7ba5", 0.45);
+      var heart = new T.Sprite(new T.SpriteMaterial({
+        map: heartTex, transparent: true, depthWrite: false }));
+      heart.scale.set(0.45, 0.45, 1);
       heart.position.set((Math.random() - 0.5) * 2, 3 + Math.random(), 0.8);
       heart.userData.speed = 0.5 + Math.random() * 0.6;
       this.hearts.add(heart);
@@ -515,7 +668,31 @@
     this.sun.intensity = name === "night" ? 0.4 : 0.82;
     this.roomName = name;
   };
-  PadiPet.prototype.setMood = function (mood) { this.mood = mood; };
+  /* Day 3: facial expressions. A transient expression (seconds > 0)
+     melts back to the mood baseline when its timer runs out. */
+  PadiPet.prototype._setBaselineFace = function () {
+    var base = Face.expressionForMood(this.mood);
+    this.expressionName = base.id;
+    this.expressionTimer = 0;
+    this.faceTarget = Face.paramsFor(base.id, base.intensity);
+    this.onExpression(base.id);
+  };
+  PadiPet.prototype.setExpression = function (name, seconds, intensity) {
+    if (!Face.isExpression(name)) return null;
+    this.expressionName = name;
+    this.expressionTimer = seconds == null ? 4 : seconds;
+    this.faceTarget = Face.paramsFor(name, intensity == null ? 1 : intensity);
+    this.onExpression(name);
+    return name;
+  };
+  PadiPet.prototype.expression = function () { return this.expressionName; };
+  PadiPet.prototype.faceParams = function () {
+    return Object.assign({}, this.faceCurrent);
+  };
+  PadiPet.prototype.setMood = function (mood) {
+    this.mood = mood;
+    if (!(this.expressionTimer > 0)) this._setBaselineFace();
+  };
   PadiPet.prototype.setSpeaking = function (on) {
     this.speaking = !!on;
     if (!on) this.mouthLevel = null;
@@ -536,6 +713,7 @@
     if (action === "walk") {
       var far = Anim.pickTarget(Math.random, this.pos, 2.1);
       this.walkTo(far.x, far.z);
+      this.setExpression("curious", 2.6);
       return "walk";
     }
     if (!DURATIONS[action]) action = "wave";
@@ -551,7 +729,9 @@
     this.bubbleGroup.visible = action === "bath";
     this.zzz.visible = action === "sleep";
     this.dizzy.visible = action === "fall";
-    this.hearts.visible = action === "happy" || action === "pokeBelly";
+    this.heartsAction = action === "happy" || action === "pokeBelly";
+    var faceForAction = Face.expressionForAction(action);
+    if (faceForAction) this.setExpression(faceForAction, DURATIONS[action] + 0.7);
     return action;
   };
   PadiPet.prototype.currentAction = function () {
@@ -661,6 +841,8 @@
     this.ears[1].rotation.z = -0.28;
     this.brows[0].rotation.z = 0.12;
     this.brows[1].rotation.z = -0.12;
+    this.brows[0].position.set(-0.42, 0.58, 0.98);
+    this.brows[1].position.set(0.42, 0.58, 0.98);
     this.torso.scale.set(0.92, 1.05, 0.85);
   };
 
@@ -707,6 +889,116 @@
       this.ears[i].rotation.z = L(from.ears[i], this.ears[i].z, w);
       this.brows[i].rotation.z = L(from.brows[i], this.brows[i].z, w);
     }
+  };
+
+  /* Apply the blended expression channels to the face rig. Called
+     after look/blink/mouth amounts are known, before the action pose
+     blends over the top. */
+  PadiPet.prototype._applyFace = function (t, blinkFactor, speakingAmt) {
+    var f = this.faceCurrent, i, side;
+    for (i = 0; i < 2; i++) {
+      side = i === 0 ? -1 : 1;
+      var open = f.eyeOpen * blinkFactor;
+      if (i === 1) open *= 1 - f.wink * 0.94;
+      this.eyes[i].scale.set(f.eyeWide, Math.max(0.06, open), 1);
+      this.eyes[i].visible = f.happyEyes < 0.65;
+      this.happyArcs[i].visible = f.happyEyes > 0.25;
+      this.happyArcs[i].scale.set(1, Math.max(0.1, f.happyEyes), 1);
+      this.lids[i].position.y = 0.55 - f.lid * 0.27 -
+        (1 - Math.min(open, 1)) * 0.1;
+      this.lids[i].visible = f.happyEyes < 0.65;
+      this.gazeGroups[i].position.x = this.lookSmooth.x * 0.05 + f.gazeX * 0.07;
+      this.gazeGroups[i].position.y = this.lookSmooth.y * 0.05 + f.gazeY * 0.06;
+      this.pupils[i].scale.set(0.8 * f.pupil, 1.3 * f.pupil, 0.5);
+      var special = Math.max(f.heartEyes, f.starEyes);
+      this.pupils[i].visible = special < 0.5;
+      this.irises[i].visible = special < 0.5;
+      this.heartPupils[i].visible = f.heartEyes > 0.08;
+      this.heartPupils[i].scale.set(0.34 * f.heartEyes, 0.34 * f.heartEyes, 1);
+      this.starPupils[i].visible = f.starEyes > 0.08;
+      var starPulse = 1 + Math.sin(t * 5 + i) * 0.08;
+      this.starPupils[i].scale.set(0.36 * f.starEyes * starPulse,
+        0.36 * f.starEyes * starPulse, 1);
+      this.starPupils[i].rotation.z = Math.sin(t * 2.2) * 0.18 * f.starEyes;
+      /* brows: height, inner-end tilt (sad up / grumpy down), pinch */
+      this.brows[i].position.set(side * (0.42 - f.browIn * 0.09),
+        0.58 + f.browY * 0.17, 0.98);
+      this.brows[i].rotation.z = -side * (0.1 + f.browTilt * 0.52);
+      /* blush */
+      var blush = 0.65 + f.cheek * 0.75;
+      this.cheeks[i].scale.set(blush, 0.7 * blush, 0.4);
+      /* ear droop / perk (secondary-motion springs add on top later) */
+      this.ears[i].rotation.z += -side * f.earDroop * 0.42;
+    }
+    this.mats.cheek.opacity = 0.18 + f.cheek * 0.68;
+
+    /* head: tilt, pitch, sleepy nod, grumpy tremble */
+    this.head.rotation.z += f.headTilt +
+      (this.reducedMotion ? 0 : Math.sin(t * 28) * 0.018 * f.shake);
+    this.head.rotation.x += f.headPitch +
+      (this.reducedMotion ? 0 : Math.max(0, Math.sin(t * 1.5)) * 0.09 * f.nod);
+
+    /* mouth shape: speech wins, then O mouth, open grin, flat, arc */
+    var totalOpen = Math.max(f.mouthOpen, speakingAmt);
+    var showO = f.mouthRound > 0.35 && speakingAmt < 0.2;
+    var showOpen = !showO && totalOpen > 0.18;
+    this.mouthO.visible = showO;
+    if (showO) {
+      var oScale = f.mouthRound * (0.85 + totalOpen * 0.45);
+      this.mouthO.scale.set(oScale, oScale * 1.15, 1);
+    }
+    this.mouthOpen.visible = showOpen;
+    if (showOpen) {
+      this.mouthOpen.scale.y = 0.3 + totalOpen * 0.75;
+      this.mouthOpen.scale.x = f.mouthWidth * (1 + totalOpen * 0.18);
+    }
+    var flat = !showO && !showOpen && Math.abs(f.mouthCurve) < 0.18;
+    this.mouthLine.visible = flat;
+    if (flat) this.mouthLine.scale.set(1, f.mouthWidth, 1);
+    this.mouth.visible = !showO && !showOpen && !flat;
+    if (this.mouth.visible) {
+      this.mouth.rotation.z = f.mouthCurve >= 0 ? Math.PI : 0;
+      this.mouth.scale.set(f.mouthWidth, 0.35 + Math.abs(f.mouthCurve) * 0.85, 1);
+      this.mouth.position.y = f.mouthCurve >= 0 ? -0.52 : -0.66;
+    }
+    this.teeth.visible = showOpen && f.teeth > 0.3;
+    if (this.teeth.visible) this.teeth.scale.set(f.mouthWidth * f.teeth, 1, 1);
+    this.tongue.visible = f.tongue > 0.1 && (showOpen || speakingAmt > 0.1);
+    if (this.tongue.visible) {
+      this.tongue.scale.set(1, 0.45 * f.tongue + 0.1, 0.5);
+      this.tongue.position.y = -0.68 - f.tongue * 0.1;
+    }
+
+    /* face props */
+    for (i = 0; i < 2; i++) {
+      var frac = (t * 0.55 + i * 0.5) % 1;
+      this.tears[i].visible = f.tear > 0.15;
+      this.tears[i].position.y = -0.16 - frac * 0.6;
+      this.tears[i].userData.mat.opacity = f.tear * (1 - frac) * 0.95;
+    }
+    var sweatFrac = (t * 0.4) % 1;
+    this.sweat.visible = f.sweat > 0.15;
+    this.sweat.position.y = 0.66 - sweatFrac * 0.42;
+    this.sweat.userData.mat.opacity = f.sweat * (1 - sweatFrac * 0.7) * 0.95;
+    this.vein.visible = f.vein > 0.12;
+    var veinPulse = 1 + (this.reducedMotion ? 0 : Math.sin(t * 9) * 0.13 * f.vein);
+    this.vein.scale.set(veinPulse, veinPulse, 1);
+    this.veinMat.opacity = f.vein;
+    for (i = 0; i < this.sparkles.length; i++) {
+      var sp = this.sparkles[i];
+      sp.visible = f.sparkle > 0.15;
+      var tw = 0.75 + Math.sin(t * 6 + sp.userData.seed) * 0.35;
+      sp.scale.set(0.36 * tw, 0.36 * tw, 1);
+      sp.material.opacity = f.sparkle * (0.55 + tw * 0.45);
+      sp.material.rotation = t * 1.4 + sp.userData.seed;
+    }
+    var mark = Face.expressionById(this.expressionName).mark;
+    var markOn = this.expressionTimer > 0;
+    this.markQ.visible = markOn && mark === "?";
+    this.markBang.visible = markOn && mark === "!";
+    var bobY = 1.06 + (this.reducedMotion ? 0 : Math.sin(t * 5) * 0.07);
+    this.markQ.position.y = bobY; this.markBang.position.y = bobY;
+    this.hearts.visible = f.heartEyes > 0.4 || this.heartsAction;
   };
 
   /* Locomotion: wander / zoomies / commanded walks around the room.
@@ -816,29 +1108,34 @@
     this.lookSmooth.y = Anim.damp(this.lookSmooth.y, lookTargetY, 7, dt);
     this.head.rotation.y += this.lookSmooth.x * 0.32;
     this.head.rotation.x += -this.lookSmooth.y * 0.16;
-    this.pupils.forEach(function (p) {
-      p.position.x = this.lookSmooth.x * 0.05;
-      p.position.y = this.lookSmooth.y * 0.05;
-    }, this);
-
-    // blink + mood eyes (smoothed, no snap)
-    this.blinkT -= dt;
-    if (this.blinkT <= 0) { this.blinking = 0.22; this.blinkT = 1.8 + Math.random() * 3; }
-    var eyeTarget = 1;
-    if (this.blinking > 0) { this.blinking -= dt; eyeTarget = 0.12; }
-    if (this.mood === "sleepy") eyeTarget = Math.min(eyeTarget, 0.45);
-    if (this.mood === "low" || this.mood === "hungry") {
-      this.brows[0].rotation.z = -0.35; this.brows[1].rotation.z = 0.35;
-      this.ears[0].rotation.z += 0.35; this.ears[1].rotation.z -= 0.35;
+    /* ---- Day 3 facial expression rig ----
+       Transient faces melt back to the mood baseline; every channel
+       damps toward its target so emotions blend, never snap. */
+    if (this.expressionTimer > 0) {
+      this.expressionTimer -= dt;
+      if (this.expressionTimer <= 0) this._setBaselineFace();
     }
-    var act = this.action;
-    if (act && (act.name === "sleep" || act.name === "laugh" || act.name === "happy")) eyeTarget = 0.15;
-    this.eyeScaleSmooth = Anim.damp(this.eyeScaleSmooth, eyeTarget,
-      eyeTarget < this.eyeScaleSmooth ? 26 : 14, dt);
-    var eyeScale = this.eyeScaleSmooth;
-    this.eyes.forEach(function (e) { e.scale.y = eyeScale; });
+    var faceRate = this.expressionName === "surprised" ? 11 : 6.5;
+    var fc = this.faceCurrent, ft = this.faceTarget;
+    Object.keys(fc).forEach(function (key) {
+      fc[key] = Anim.damp(fc[key], ft[key], faceRate, dt);
+    });
 
-    // mouth: speaking / singing
+    // blink (frequency is an expression channel: shy/worried flutter,
+    // surprised/proud barely blink)
+    this.blinkT -= dt;
+    if (this.blinkT <= 0) {
+      this.blinking = 0.22;
+      this.blinkT = (1.8 + Math.random() * 3) / Math.max(0.25, fc.blinkRate);
+    }
+    var blinkTarget = 1;
+    if (this.blinking > 0) { this.blinking -= dt; blinkTarget = 0.1; }
+    this.eyeScaleSmooth = Anim.damp(this.eyeScaleSmooth, blinkTarget,
+      blinkTarget < this.eyeScaleSmooth ? 26 : 14, dt);
+    var blinkFactor = this.eyeScaleSmooth;
+    var act = this.action;
+
+    // mouth amount: real lip-sync / speech / singing on top of the face
     var mouthOpenAmt = 0;
     if (this.speaking && this.mouthLevel != null) {
       var mk = this.mouthLevel > this._mouthSmooth ? 0.7 : 0.3;
@@ -854,11 +1151,8 @@
     if (act && act.name === "sing") mouthOpenAmt = 0.7 + Math.abs(Math.sin(t * 6.5)) * 1;
     if (act && act.name === "laugh") mouthOpenAmt = 1.1;
     if (act && act.name === "eat") mouthOpenAmt = Math.abs(Math.sin(t * 7)) * 0.8;
-    this.mouthOpen.visible = mouthOpenAmt > 0.15;
-    this.mouthOpen.scale.y = 0.3 + mouthOpenAmt * 0.75;
-    this.mouthOpen.scale.x = 1 + mouthOpenAmt * 0.18;
-    this.mouth.visible = mouthOpenAmt <= 0.15;
-    if (act && act.name === "sad") this.mouth.rotation.z = 0; else this.mouth.rotation.z = Math.PI;
+
+    this._applyFace(t, blinkFactor, mouthOpenAmt);
 
     /* action pose, blended over idle/walk with attack/release envelope */
     this.actionWeight = 0;
@@ -872,7 +1166,8 @@
       if (p >= 1) {
         this.action = null;
         this.mic.visible = this.foodProp.visible = this.cup.visible = false;
-        this.bubbleGroup.visible = this.zzz.visible = this.dizzy.visible = this.hearts.visible = false;
+        this.bubbleGroup.visible = this.zzz.visible = this.dizzy.visible = false;
+        this.heartsAction = false;
         this._clearNotes();
         this.pauseTimer = Math.max(this.pauseTimer, 0.8);
       }
@@ -1082,10 +1377,7 @@
         legs[0].rotation.x = -0.7 * lie; legs[1].rotation.x = 0.4 * lie;
         break;
       }
-      case "sad":
-        head.rotation.x += 0.38;
-        this.ears[0].rotation.z += 0.55; this.ears[1].rotation.z -= 0.55;
-        this.brows[0].rotation.z = -0.45; this.brows[1].rotation.z = 0.45;
+      case "sad": /* face rig carries brows/ears/head; body slumps */
         body.scale.y = 0.96;
         this.tail.rotation.y = Math.sin(at * 1.4) * 0.1;
         break;

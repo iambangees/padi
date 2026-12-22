@@ -19,6 +19,14 @@ vendored locally — no external models, works offline after first load).
   poke reactions for head / body / belly. Spring squash-and-stretch, ear-flop
   / tail-whip / belly-jiggle secondary motion, blended trick transitions,
   blinking, look-at-touch plus autonomous glances, mouth moves when speaking.
+- **Faces**: 12 blended facial expressions (joyful, in love, surprised,
+  curious, playful wink, shy, proud, content, sleepy, sad, worried, grumpy)
+  on a parameter rig — brows, eyelids, pupil shapes (heart/star), mouth
+  shapes (grin/O/flat/frown, tongue, teeth), blush, ear droop, gaze, tears,
+  sweat drop, anger vein, sparkles, ? / ! marks. Emotions melt into each
+  other, never snap. Mood picks the resting face; tricks, pokes and chat
+  ("be grumpy", "wink", "make a face") change it. Faces picker in Tricks,
+  live emotion pill on stage.
 - **Walking**: Padi strolls around the room on his own (Wander), does fast
   laps and hops (Zoomies), or stays put — Style panel, remembered. Tap the
   floor and he walks there; Walk button, trick and chat command included.
@@ -40,10 +48,11 @@ vendored locally — no external models, works offline after first load).
   words anywhere.
 
 ## Tests
-- `node test-unit.js` — 80 tests (command parser, chat/Pidgin, meters, XP, voice + animation engines)
-- `node test-browser.js` — 38 tests (real 3D render pixel check, animations,
+- `node test-unit.js` — 104 tests (command parser, chat/Pidgin, meters, XP, voice + animation + face engines)
+- `node test-browser.js` — 48 tests (real 3D render pixel check, animations,
   chat, feeding, customise, poke, voice cards + amplitude lip-sync, walking /
-  squash springs / movement modes / floor tap, zero emoji, overflow,
+  squash springs / movement modes / floor tap, face picker + blended
+  expressions / wink / chat faces / mood baseline, zero emoji, overflow,
   screenshots)
 
 ## Publish steps (owner)

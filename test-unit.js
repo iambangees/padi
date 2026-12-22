@@ -2,6 +2,7 @@
 const Brain = require("./site/brain.js");
 const Voice = require("./site/voice.js");
 const Anim = require("./site/anim.js");
+const Face = require("./site/face.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -147,6 +148,72 @@ ok("angle delta wraps", Math.abs(Anim.angleDelta(3.1,-3.1))<0.1);
 ok("movement presets ordered", Anim.movementPreset("zoomies").speed>
   Anim.movementPreset("wander").speed && Anim.movementPreset("stay").speed===0 &&
   Anim.movementPreset("nope").label==="Wander");
+
+
+// facial expressions (Day 3)
+ok("12 picker faces", Face.EXPRESSIONS.length === 12, String(Face.EXPRESSIONS.length));
+ok("face ids unique + brain agrees", new Set(Face.EXPRESSIONS.map(e=>e.id)).size === 12 &&
+   Brain.FACE_IDS.every(id => Face.isExpression(id)));
+ok("every face has name/desc/icon/lines", Face.EXPRESSIONS.every(e =>
+   e.name && e.desc && e.icon && e.line && e.pidgin));
+ok("all params within ranges", Face.EXPRESSIONS.concat([{id:"dizzy"},{id:"hungry"},{id:"neutral"}])
+   .every(e => { const pr = Face.paramsFor(e.id, 1.25);
+     return Object.keys(Face.RANGES).every(k =>
+       pr[k] >= Face.RANGES[k][0] && pr[k] <= Face.RANGES[k][1]); }));
+ok("neutral params are resting face", (()=>{const n=Face.paramsFor("neutral");
+  return n.mouthCurve===Face.NEUTRAL.mouthCurve && n.heartEyes===0 && n.tear===0;})());
+ok("intensity melts from neutral", (()=>{const half=Face.paramsFor("sad",0.5),
+  full=Face.paramsFor("sad",1);
+  return half.mouthCurve > full.mouthCurve && half.mouthCurve < Face.NEUTRAL.mouthCurve;})());
+ok("blend midpoint between faces", (()=>{const m=Face.blendParams(
+  Face.paramsFor("joyful"), Face.paramsFor("sad"), 0.5);
+  return Math.abs(m.mouthCurve - 0.025) < 0.01 && m.happyEyes > 0.4 && m.tear > 0.4;})());
+ok("joyful grin + happy eyes", (()=>{const f=Face.paramsFor("joyful");
+  return f.mouthCurve===1 && f.happyEyes>0.8 && f.teeth>0.5;})());
+ok("love heart eyes + max blush", (()=>{const f=Face.paramsFor("love");
+  return f.heartEyes===1 && f.cheek===1;})());
+ok("surprised wide eyes O mouth raised brows", (()=>{const f=Face.paramsFor("surprised");
+  return f.eyeOpen>1.25 && f.mouthRound===1 && f.browY===1 && f.pupil<0.8;})());
+ok("sad inner brows up, droop, tears, frown", (()=>{const f=Face.paramsFor("sad");
+  return f.browTilt===1 && f.earDroop===1 && f.tear===1 && f.mouthCurve<-0.9;})());
+ok("grumpy inner brows down, vein, heavy lids", (()=>{const f=Face.paramsFor("grumpy");
+  return f.browTilt===-1 && f.vein===1 && f.lid>0.5 && f.browY<0;})());
+ok("playful wink + tongue, shy gaze down + flutter", (()=>{const a=Face.paramsFor("playful"),
+  b=Face.paramsFor("shy");
+  return a.wink===1 && a.tongue===1 && b.gazeY<-0.5 && b.blinkRate>2 && b.cheek===1;})());
+ok("sleepy heavy lids + nod, proud star eyes chin up", (()=>{const a=Face.paramsFor("sleepy"),
+  b=Face.paramsFor("proud");
+  return a.eyeOpen<0.4 && a.nod===1 && b.starEyes>0.8 && b.headPitch<0;})());
+ok("curious tilt + question mark, surprised bang", 
+   Face.expressionById("curious").mark === "?" &&
+   Face.expressionById("surprised").mark === "!" &&
+   Face.paramsFor("curious").headTilt > 0.3);
+ok("mood baselines", Face.expressionForMood("great").id === "joyful" &&
+   Face.expressionForMood("hungry").id === "hungry" &&
+   Face.expressionForMood("low").id === "sad" &&
+   Face.expressionForMood("sleepy").id === "sleepy" &&
+   Face.expressionForMood("nope").id === "content");
+ok("action faces", Face.expressionForAction("pokeBelly") === "love" &&
+   Face.expressionForAction("fall") === "dizzy" &&
+   Face.expressionForAction("backflip") === "proud" &&
+   Face.expressionForAction("nope") === null);
+ok("unknown face falls back neutral", Face.expressionById("nope").id === "neutral" &&
+   !Face.isExpression("nope"));
+ok("parse grumpy/wink/surprise faces", Brain.parseExpression("be grumpy") === "grumpy" &&
+   Brain.parseExpression("wink at me") === "playful" &&
+   Brain.parseExpression("surprise me") === "surprised" &&
+   Brain.parseExpression("make a face") === "any" &&
+   Brain.parseExpression("quantum physics") === null);
+r = Brain.chatReply("be grumpy", ctx);
+ok("chat grumpy face", r.expression === "grumpy" && /[Gg]rumpy/.test(r.text), JSON.stringify(r));
+r = Brain.chatReply("make a face", ctx);
+ok("chat any face picks real face", Brain.FACE_IDS.includes(r.expression), JSON.stringify(r));
+r = Brain.chatReply("i love you", ctx);
+ok("love reply heart eyes", r.expression === "love");
+r = Brain.chatReply("how are you", Object.assign({}, ctx, { meters: { hunger: 10, happiness: 60, energy: 60 } }));
+ok("hungry reply worried face", r.expression === "worried");
+r = Brain.chatReply("what can you do", ctx);
+ok("help mentions faces", /12 faces/.test(r.text), r.text);
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

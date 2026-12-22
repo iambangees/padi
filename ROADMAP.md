@@ -25,7 +25,18 @@ polish pass before done.
   to call him over, Walk button + trick + chat command ("walk around",
   "come here", "waka"). Reduced-motion respected. Tests 80 unit + 38 browser.
   SW padi-v4.
-- [ ] **Day 3 — Facial expressions / emotions system**
+- [x] **Day 3 — Facial expressions / emotions system** (2026-12-22):
+  12 picker faces (joyful, love, surprised, curious, playful, shy, proud,
+  content, sleepy, sad, worried, grumpy) on a 30-channel blended parameter
+  rig (site/face.js) — brows height/tilt/pinch, eyelids, happy-arc eyes,
+  heart/star pupils, pupil dilation, wink, mouth curve/width/O/flat/tongue/
+  teeth, blush, ear droop/perk, head tilt/pitch, gaze, blink rate, tears,
+  sweat, anger vein, sparkles, ? / ! marks, sleepy nod, grumpy tremble.
+  Emotions melt (damped channels), transient faces return to the mood
+  baseline (great=joyful … low=sad); every trick/poke/walk carries a face;
+  chat asks ("be grumpy", "wink", "make a face") + emotion replies; Faces
+  grid in Tricks + live emotion pill; drawn-shape hearts/sparkles (no glyph
+  emoji). Tests 104 unit + 48 browser. SW padi-v5.
 - [ ] **Day 4 — Mini-games**
 - [ ] **Day 5 — Chat brain depth**: memory, Pidgin expansion.
 - [ ] **Day 6 — Outfits / rooms / shop depth**
