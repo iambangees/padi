@@ -1,9 +1,13 @@
 /* Padi brain — pure logic: command parsing, chat personality, pet systems.
    Works in browser (window.PadiBrain) and Node (module.exports) for tests. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.PadiBrain = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(root);
+  else root.PadiBrain = factory(root);
+})(typeof self !== "undefined" ? self : this, function (root) {
+  var Games = (root && root.PadiGames) || null;
+  if (!Games && typeof module === "object" && module.exports) {
+    try { Games = require("./games.js"); } catch (e) { Games = null; }
+  }
   "use strict";
 
   var COMMANDS = [
@@ -193,9 +197,23 @@
     if (/sad|tired|stress|bad day|depressed|cry/.test(t))
       return { text: pidgin ? "Sorry o. Come, make I dance small for you, e go better. I dey here."
                              : "I am sorry. Come here. Let me dance a little for you. I am right here.", action: "dance", expression: "worried" };
+    var gameReq = Games ? Games.parseGameRequest(input) : null;
+    if (gameReq) {
+      var gameLines = {
+        any: pidgin ? "Game time! I get Treat Catch, Memory Match and Padi Says. Pick one for the Games tab, make we play!"
+                    : "Game time. I have Treat Catch, Memory Match and Padi Says. Pick one in the Games tab and let us play.",
+        catch: pidgin ? "Treat Catch! Slide the basket, catch the fish, dodge the chilli. Make we go!"
+                      : "Treat Catch. Slide the basket, catch the fish, dodge the chillies. Let us go.",
+        memory: pidgin ? "Memory Match! Flip the cards, find the pairs. Your brain ready?"
+                       : "Memory Match. Flip the cards and find the pairs. Is your brain ready?",
+        says: pidgin ? "Padi Says! Watch my sequence, then repeat am. No miss o!"
+                     : "Padi Says. Watch my sequence, then repeat it. No mistakes."
+      };
+      return { text: gameLines[gameReq], action: "jump", expression: "playful", game: gameReq };
+    }
     if (/bored/.test(t))
-      return { text: pidgin ? "Bored? No wahala. Watch this backflip, then tell me joke or dance."
-                             : "Bored? No problem. Watch this backflip, then ask me for a joke or a dance.", action: "backflip", expression: "playful" };
+      return { text: pidgin ? "Bored? No wahala. Watch this backflip, then make we play game — Treat Catch, Memory Match or Padi Says for the Games tab."
+                             : "Bored? No problem. Watch this backflip, then let us play a game: Treat Catch, Memory Match or Padi Says in the Games tab.", action: "backflip", expression: "playful" };
     if (/thank/.test(t))
       return { text: pidgin ? "Na you I suppose thank. You dey take care of me well."
                              : "You are welcome. Thank you for taking care of me.", action: "wave", expression: "love" };
@@ -204,8 +222,8 @@
                              : "Goodnight. Sleep well, we will talk tomorrow.", action: "sleep", expression: "sleepy" };
     if (/what can you do|help|tricks|commands/.test(t))
       return { text: pidgin
-        ? "I fit do backflip, sing, dance, wave, jump, spin, waka around the room, sleep, laugh, chop and baf. I get 12 faces sef: tell me make a face, or be grumpy, wink, surprise me. Tap the floor, I go waka come there. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
-        : "I can backflip, sing, dance, wave, jump, spin, walk around the room, sleep, laugh, eat and take a bath. I have 12 faces too: ask me to make a face, or say be grumpy, wink, or surprise me. Tap the floor and I will walk there. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
+        ? "I fit do backflip, sing, dance, wave, jump, spin, waka around the room, sleep, laugh, chop and baf. I get 12 faces sef: tell me make a face, or be grumpy, wink, surprise me. I get 3 games too: say play a game. Tap the floor, I go waka come there. Talk to me, type give me, or tap the buttons. Feed me and play with me make I grow."
+        : "I can backflip, sing, dance, wave, jump, spin, walk around the room, sleep, laugh, eat and take a bath. I have 12 faces too: ask me to make a face, or say be grumpy, wink, or surprise me. I have 3 mini-games as well: say play a game. Tap the floor and I will walk there. Talk to me, type to me, or tap the buttons. Feed me and play with me so I grow.",
         action: "wave" };
     if (/pidgin/.test(t))
       return { text: pidgin ? "Na Pidgin we dey speak already. Correct!" : "Switch Pidgin mode on in my settings and watch me shine.", action: "dance" };

@@ -37,7 +37,18 @@ polish pass before done.
   chat asks ("be grumpy", "wink", "make a face") + emotion replies; Faces
   grid in Tricks + live emotion pill; drawn-shape hearts/sparkles (no glyph
   emoji). Tests 104 unit + 48 browser. SW padi-v5.
-- [ ] **Day 4 — Mini-games**
+- [x] **Day 4 — Mini-games** (2026-12-23): three full games in a new
+  Games tab (site/games.js pure logic + canvas/DOM UI) — Treat Catch
+  (30s arcade: drag/tap/arrow-key basket, fish + golden stars + chilli
+  hazards, combo bonuses, score popups), Memory Match (flip-card pairs
+  with 3D flip, moves/timer scoring) and Padi Says (trick-pad sequence
+  memory with tones, grows a round at a time). Easy/Normal/Hard
+  difficulty across all three, best scores + wins/played/coins record
+  persisted, coin + XP rewards paid into the care systems, Padi reacts
+  live (faces, dance on a win). Chat opens games ("play a game", "treat
+  catch", "memory match", "padi says"); Games button in the action bar;
+  Feed "Play together" now opens the hub. Tests 137 unit + 62 browser.
+  SW padi-v6.
 - [ ] **Day 5 — Chat brain depth**: memory, Pidgin expansion.
 - [ ] **Day 6 — Outfits / rooms / shop depth**
 - [ ] **Day 7 — Sing-along songs + dance choreography**

@@ -169,7 +169,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Day 2 animation: walking, squash springs, movement modes, floor tap
   await page.evaluate(() => { window.scrollTo(0, 0); window.__padi.pet.setMovement("wander"); });
   const walkStart = await page.evaluate(() => window.__padi.pet.position());
-  await page.evaluate(() => window.__padi.pet.walkTo(2.2, 0.7));
+  const walkTargetX = walkStart.x > 0 ? -2.2 : 2.2;
+  await page.evaluate((tx) => window.__padi.pet.walkTo(tx, 0.7), walkTargetX);
   await sleep(1500);
   const walkMid = await page.evaluate(() => ({
     pos: window.__padi.pet.position(), walking: window.__padi.pet.isWalking(),
@@ -177,7 +178,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     legSwing: Math.abs(window.__padi.pet.legs[0].rotation.x) +
               Math.abs(window.__padi.pet.legs[1].rotation.x)
   }));
-  ok("walkTo moves Padi across room", walkMid.pos.x > walkStart.x + 0.4,
+  ok("walkTo moves Padi across room",
+     Math.abs(walkMid.pos.x - walkTargetX) < Math.abs(walkStart.x - walkTargetX) - 0.4,
      JSON.stringify({ walkStart, walkMid }));
   ok("walking state + leg swing", walkMid.walking && walkMid.action === "walk",
      JSON.stringify(walkMid));
@@ -186,10 +188,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   let arrived = false;
   for (let i = 0; i < 14 && !arrived; i++) {
     await sleep(500);
-    arrived = await page.evaluate(() => {
+    arrived = await page.evaluate((tx) => {
       const p = window.__padi.pet.position();
-      return Math.hypot(p.x - 2.2, p.z - 0.7) < 0.35 && !window.__padi.pet.isWalking();
-    });
+      return Math.hypot(p.x - tx, p.z - 0.7) < 0.35 && !window.__padi.pet.isWalking();
+    }, walkTargetX);
   }
   ok("walk arrives and settles", arrived);
   // squash spring: jump landing squashes below 1 then recovers; ears flop
@@ -355,6 +357,178 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(300);
   ok("good mood baseline is content",
      await page.evaluate(() => window.__padi.pet.expression() === "content"));
+
+
+  // Day 4 mini-games: hub, difficulty, all three games played for real
+  await page.click('[data-panel="chat"]');
+  await sleep(200);
+  await page.type("#chatInput", "play a game");
+  await page.click("#chatForm .send");
+  await sleep(900);
+  ok("chat 'play a game' opens games hub", await page.evaluate(() =>
+    !document.getElementById("panel-games").hidden &&
+    !document.getElementById("gamesHub").hidden));
+  ok("3 game cards + 3 difficulty chips, all svg", await page.evaluate(() =>
+    document.querySelectorAll(".game-card").length === 3 &&
+    document.querySelectorAll(".game-card .game-ico svg").length === 3 &&
+    document.querySelectorAll("#difficultyRow .chip").length === 3 &&
+    !!document.querySelector("#btnGames svg")));
+  await page.evaluate(() => document.getElementById("panel-games").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-games.png") });
+  await page.evaluate(() => document.querySelector('[data-difficulty="hard"]').click());
+  await sleep(200);
+  ok("difficulty persists", await page.evaluate(() =>
+    window.__padi.state.games.difficulty === "hard" &&
+    JSON.parse(localStorage.getItem("padi-v1")).games.difficulty === "hard"));
+  await page.evaluate(() => document.querySelector('[data-difficulty="normal"]').click());
+  await sleep(200);
+
+  // Memory Match: flip a real pair, then clear the board
+  const coinsBeforeGames = await page.evaluate(() => window.__padi.state.coins);
+  await page.evaluate(() => document.querySelector('[data-game="memory"]').click());
+  await sleep(400);
+  ok("memory board 16 cards (normal)", await page.evaluate(() =>
+    document.querySelectorAll(".mem-card").length === 16 &&
+    document.querySelectorAll(".mem-card svg").length === 32));
+  const memPairs = await page.evaluate(() => {
+    const cards = window.__padi.games.snapshot().memory.cards;
+    const byFace = {};
+    cards.forEach((c, i) => (byFace[c.face] = byFace[c.face] || []).push(i));
+    return Object.values(byFace);
+  });
+  await page.evaluate((pair) => {
+    document.querySelector('[data-card="' + pair[0] + '"]').click();
+  }, memPairs[0]);
+  await sleep(250);
+  await page.evaluate((pair) => {
+    document.querySelector('[data-card="' + pair[1] + '"]').click();
+  }, memPairs[0]);
+  await sleep(450);
+  ok("memory pair matches", await page.evaluate(() =>
+    window.__padi.games.snapshot().memory.matchedPairs === 1 &&
+    document.querySelectorAll(".mem-card.matched").length === 2));
+  await page.evaluate(() => document.getElementById("panel-games").scrollIntoView());
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-memory.png") });
+  for (const pair of memPairs.slice(1)) {
+    await page.evaluate((pr) => {
+      document.querySelector('[data-card="' + pr[0] + '"]').click();
+      document.querySelector('[data-card="' + pr[1] + '"]').click();
+    }, pair);
+    await sleep(160);
+  }
+  await sleep(600);
+  const memDone = await page.evaluate(() => ({
+    snap: window.__padi.games.snapshot(),
+    resultShown: !document.getElementById("gameResult").hidden,
+    resultText: document.getElementById("gameResult").innerText,
+    coins: window.__padi.state.coins
+  }));
+  ok("memory win pays coins + records best", memDone.snap.memory.over &&
+     memDone.resultShown && /coins/.test(memDone.resultText) &&
+     memDone.coins > coinsBeforeGames && memDone.snap.records.best.memory > 0 &&
+     memDone.snap.records.wins >= 1, JSON.stringify(memDone));
+
+  // Padi Says: repeat round 1, fail round 2 on purpose
+  await page.evaluate(() => document.getElementById("btnResultHub").click());
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('[data-game="says"]').click());
+  await sleep(300);
+  ok("says pads render with icons", await page.evaluate(() =>
+    document.querySelectorAll(".says-pad").length === 4 &&
+    document.querySelectorAll(".says-pad svg").length === 4));
+  await page.evaluate(() => document.getElementById("btnSaysStart").click());
+  let saysPhase = "";
+  for (let i = 0; i < 20 && saysPhase !== "input"; i++) {
+    await sleep(300);
+    saysPhase = await page.evaluate(() => window.__padi.games.snapshot().says.phase);
+  }
+  ok("says shows then accepts input", saysPhase === "input", saysPhase);
+  const seq1 = await page.evaluate(() => window.__padi.games.snapshot().says.sequence);
+  await page.evaluate((pad) => window.__padi.games.tapPad(pad), seq1[0]);
+  let round2Input = false;
+  for (let i = 0; i < 24 && !round2Input; i++) {
+    await sleep(300);
+    round2Input = await page.evaluate(() => {
+      const s = window.__padi.games.snapshot().says;
+      return s.round === 2 && s.phase === "input";
+    });
+  }
+  ok("says round grows to 2", round2Input);
+  const seq2 = await page.evaluate(() => window.__padi.games.snapshot().says.sequence);
+  await page.evaluate((pad) => window.__padi.games.tapPad(pad), (seq2[0] + 1) % 4);
+  await sleep(1900);
+  const saysDone = await page.evaluate(() => ({
+    snap: window.__padi.games.snapshot(),
+    resultShown: !document.getElementById("gameResult").hidden,
+    resultText: document.getElementById("gameResult").innerText
+  }));
+  ok("says wrong tap ends + records score 1", saysDone.snap.says.over &&
+     saysDone.resultShown && /1 round/.test(saysDone.resultText) &&
+     saysDone.snap.records.best.says >= 1, JSON.stringify(saysDone));
+
+  // Treat Catch: real falling treats, basket tracking, finish + reward
+  await page.evaluate(() => document.getElementById("btnResultHub").click());
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('[data-game="catch"]').click());
+  await sleep(300);
+  await page.evaluate(() => document.getElementById("btnCatchStart").click());
+  await page.evaluate(() => {
+    window.__catchTracker = setInterval(() => {
+      const snap = window.__padi.games.snapshot();
+      if (snap.catch && snap.catch.itemsList.length) {
+        const treats = snap.catch.itemsList.filter(i => i.kind !== "chilli");
+        if (treats.length) {
+          const lowest = treats.reduce((a, b) => b.y > a.y ? b : a);
+          window.__padi.games.setCatchTarget(lowest.x);
+        }
+      }
+    }, 80);
+  });
+  let catchMid = null;
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    catchMid = await page.evaluate(() => window.__padi.games.snapshot().catch);
+    if (catchMid && catchMid.caught >= 2) break;
+  }
+  ok("catch treats fall and basket catches some",
+     catchMid && catchMid.caught > 0 && catchMid.score > 0,
+     JSON.stringify(catchMid));
+  const catchPixels = await page.evaluate(() => {
+    const c = document.getElementById("catchCanvas");
+    const t = document.createElement("canvas"); t.width = 80; t.height = 70;
+    const g = t.getContext("2d"); g.drawImage(c, 0, 0, 80, 70);
+    const d = g.getImageData(0, 0, 80, 70).data, colours = new Set();
+    for (let i = 0; i < d.length; i += 16) colours.add(d[i] + "," + d[i+1] + "," + d[i+2]);
+    return colours.size;
+  });
+  ok("catch canvas renders rich scene (" + catchPixels + " colours)", catchPixels > 25);
+  await page.evaluate(() => document.getElementById("panel-games").scrollIntoView());
+  await sleep(250);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-catch.png") });
+  await page.evaluate(() => {
+    clearInterval(window.__catchTracker);
+    window.__padi.games.debugCatchClock(0.2);
+  });
+  await sleep(900);
+  const catchDone = await page.evaluate(() => ({
+    snap: window.__padi.games.snapshot(),
+    resultShown: !document.getElementById("gameResult").hidden,
+    resultText: document.getElementById("gameResult").innerText,
+    persisted: JSON.parse(localStorage.getItem("padi-v1")).games
+  }));
+  ok("catch finish records + persists record", catchDone.snap.catch.over &&
+     catchDone.resultShown && /coins/.test(catchDone.resultText) &&
+     catchDone.snap.records.played >= 3 &&
+     catchDone.persisted.played === catchDone.snap.records.played &&
+     catchDone.persisted.best.catch >= catchDone.snap.catch.score,
+     JSON.stringify(catchDone));
+  await page.evaluate(() => document.getElementById("btnResultHub").click());
+  await sleep(300);
+  ok("hub shows updated record", await page.evaluate(() =>
+    /wins/.test(document.getElementById("gamesStats").innerText) &&
+    /Best:/.test(document.getElementById("gameGrid").innerText)));
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

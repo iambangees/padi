@@ -3,6 +3,7 @@ const Brain = require("./site/brain.js");
 const Voice = require("./site/voice.js");
 const Anim = require("./site/anim.js");
 const Face = require("./site/face.js");
+const Games = require("./site/games.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -214,6 +215,189 @@ r = Brain.chatReply("how are you", Object.assign({}, ctx, { meters: { hunger: 10
 ok("hungry reply worried face", r.expression === "worried");
 r = Brain.chatReply("what can you do", ctx);
 ok("help mentions faces", /12 faces/.test(r.text), r.text);
+
+
+// mini-games (Day 4)
+ok("3 games with icons/descs/how", Games.GAMES.length === 3 &&
+   Games.GAMES.every(g => g.name && g.icon && g.desc && g.how) &&
+   new Set(Games.GAMES.map(g => g.id)).size === 3);
+ok("3 difficulties, unknown falls back normal",
+   Object.keys(Games.DIFFICULTIES).length === 3 &&
+   Games.difficulty("nope").id === "normal");
+ok("seeded rng deterministic", (() => {
+  const a = Games.makeRng(42), b = Games.makeRng(42);
+  return [a(), a(), a()].join() === [b(), b(), b()].join(); })());
+ok("shuffle keeps all cards", (() => {
+  const out = Games.shuffle([1,2,3,4,5,6], Games.makeRng(7));
+  return out.length === 6 && new Set(out).size === 6; })());
+
+// Treat Catch simulation
+ok("catch presets harder = faster + more chilli + narrower basket",
+   Games.CATCH_PRESETS.hard.fallSpeed > Games.CATCH_PRESETS.easy.fallSpeed &&
+   Games.CATCH_PRESETS.hard.chilliChance > Games.CATCH_PRESETS.easy.chilliChance &&
+   Games.CATCH_PRESETS.hard.basketHalf < Games.CATCH_PRESETS.easy.basketHalf &&
+   Games.CATCH_PRESETS.hard.spawnEvery < Games.CATCH_PRESETS.easy.spawnEvery);
+ok("catch spawns treats over time", (() => {
+  const st = Games.createCatch("normal", 11);
+  for (let i = 0; i < 120; i++) Games.stepCatch(st, 1/60, 0.5);
+  return st.items.length > 0 && st.timeLeft < 30; })());
+ok("catch: basket under fish scores + combo", (() => {
+  const st = Games.createCatch("normal", 3);
+  st.items.push({ id: 99, kind: "fish", x: 0.5, y: Games.BASKET_Y - 0.005,
+                  speed: 0.5, sway: 0, spin: 0 });
+  Games.stepCatch(st, 1/30, 0.5);
+  return st.score === 1 && st.combo === 1 && st.caught === 1 &&
+    st.events.some(e => e.type === "catch"); })());
+ok("catch: golden worth 5, combo bonus at 4", (() => {
+  const st = Games.createCatch("normal", 3); st.combo = 3;
+  st.items.push({ id: 99, kind: "golden", x: 0.5, y: Games.BASKET_Y - 0.005,
+                  speed: 0.5, sway: 0, spin: 0 });
+  Games.stepCatch(st, 1/30, 0.5);
+  return st.score === 6 && st.combo === 4; })());
+ok("catch: chilli costs points and breaks combo, floor 0", (() => {
+  const st = Games.createCatch("normal", 3); st.score = 2; st.combo = 5;
+  st.items.push({ id: 99, kind: "chilli", x: 0.5, y: Games.BASKET_Y - 0.005,
+                  speed: 0.5, sway: 0, spin: 0 });
+  Games.stepCatch(st, 1/30, 0.5);
+  return st.score === 0 && st.combo === 0 && st.chillies === 1; })());
+ok("catch: missed fish breaks combo, dodged chilli does not", (() => {
+  const st = Games.createCatch("normal", 3); st.combo = 4;
+  st.items.push({ id: 98, kind: "chilli", x: 0.1, y: 1.04, speed: 0.5, sway: 0, spin: 0 });
+  Games.stepCatch(st, 1/30, 0.9);
+  const afterChilli = st.combo;
+  st.items.push({ id: 99, kind: "fish", x: 0.1, y: 1.04, speed: 0.5, sway: 0, spin: 0 });
+  Games.stepCatch(st, 1/30, 0.9);
+  return afterChilli === 4 && st.combo === 0 && st.missed === 1; })());
+ok("catch: basket clamps inside room + glides", (() => {
+  const st = Games.createCatch("normal", 3);
+  for (let i = 0; i < 240; i++) Games.stepCatch(st, 1/60, 5);
+  return st.basketX <= 1 - st.preset.basketHalf + 1e-9 && st.basketX > 0.8; })());
+ok("catch: game ends at 30s", (() => {
+  const st = Games.createCatch("easy", 5);
+  for (let i = 0; i < 60 * 32 && !st.over; i++) Games.stepCatch(st, 1/60, 0.5);
+  return st.over && st.timeLeft === 0; })());
+ok("catch: tracking basket beats idle basket (seeded)", (() => {
+  function play(track) {
+    const st = Games.createCatch("normal", 1234);
+    for (let i = 0; i < 60 * 30 && !st.over; i++) {
+      let target = 0.5;
+      if (track && st.items.length) {
+        const lowest = st.items.reduce((a, b) => b.y > a.y ? b : a);
+        target = lowest.kind === "chilli" ? (lowest.x < 0.5 ? 0.9 : 0.1) : lowest.x;
+      }
+      Games.stepCatch(st, 1/60, target);
+    }
+    return st.score;
+  }
+  return play(true) > play(false) + 5; })());
+
+// Memory Match
+ok("memory presets 6/8/12 pairs", Games.MEMORY_PRESETS.easy.pairs === 6 &&
+   Games.MEMORY_PRESETS.normal.pairs === 8 && Games.MEMORY_PRESETS.hard.pairs === 12);
+ok("memory deck: every face exactly twice", (() => {
+  const st = Games.createMemory("hard", 9);
+  const counts = {};
+  st.cards.forEach(c => counts[c.face] = (counts[c.face] || 0) + 1);
+  return st.cards.length === 24 && Object.values(counts).every(n => n === 2); })());
+ok("memory seeded deck stable", (() => {
+  const a = Games.createMemory("normal", 77).cards.map(c => c.face).join();
+  const b = Games.createMemory("normal", 77).cards.map(c => c.face).join();
+  return a === b; })());
+ok("memory flip match + miss + resolve + ignore rules", (() => {
+  const st = Games.createMemory("easy", 4);
+  const first = 0;
+  const mate = st.cards.findIndex((c, i) => i !== first && c.face === st.cards[first].face);
+  const other = st.cards.findIndex(c => c.face !== st.cards[first].face);
+  if (Games.flipMemory(st, first, 1000).result !== "first") return false;
+  if (Games.flipMemory(st, first, 1000).result !== "ignored") return false;
+  if (Games.flipMemory(st, other, 1100).result !== "miss") return false;
+  if (!st.locked || Games.flipMemory(st, mate, 1200).result !== "ignored") return false;
+  Games.resolveMemory(st);
+  if (st.cards[first].faceUp || st.locked) return false;
+  Games.flipMemory(st, first, 2000);
+  const m = Games.flipMemory(st, mate, 2100);
+  return m.result === "match" && st.matchedPairs === 1 && st.moves === 2 &&
+    st.cards[first].matched; })());
+ok("memory perfect game wins + score", (() => {
+  const st = Games.createMemory("easy", 21);
+  const byFace = {};
+  st.cards.forEach(c => (byFace[c.face] = byFace[c.face] || []).push(c.index));
+  let last = null, t = 1000;
+  Object.values(byFace).forEach(pair => {
+    Games.flipMemory(st, pair[0], t += 400);
+    last = Games.flipMemory(st, pair[1], t += 400);
+  });
+  return last.result === "won" && st.over && st.moves === 6 &&
+    Games.memoryScore(st) >= 55; })());
+ok("memory score punishes extra moves", (() => {
+  const a = Games.createMemory("normal", 1); a.moves = 8; a.elapsedMs = 30000;
+  const b = Games.createMemory("normal", 1); b.moves = 20; b.elapsedMs = 30000;
+  return Games.memoryScore(a) > Games.memoryScore(b) && Games.memoryScore(b) >= 10; })());
+
+// Padi Says
+ok("says pads + speed presets", Games.SAYS_PADS.length === 4 &&
+   Games.SAYS_PRESETS.hard.flashMs < Games.SAYS_PRESETS.easy.flashMs &&
+   Games.SAYS_PADS.every(p => p.icon && p.tone > 400));
+ok("says sequence grows one per round, seeded", (() => {
+  const a = Games.createSays("normal", 55), b = Games.createSays("normal", 55);
+  Games.saysNextRound(a); Games.saysNextRound(b);
+  const sameFirst = a.sequence.join() === b.sequence.join();
+  a.phase = "input";
+  const done = Games.saysTap(a, a.sequence[0]);
+  Games.saysNextRound(a);
+  return sameFirst && done.result === "round-complete" &&
+    a.sequence.length === 2 && a.round === 2 && a.phase === "showing"; })());
+ok("says wrong tap ends game with completed rounds as score", (() => {
+  const st = Games.createSays("normal", 8);
+  Games.saysNextRound(st); st.phase = "input";
+  Games.saysTap(st, st.sequence[0]);
+  Games.saysNextRound(st); st.phase = "input";
+  const wrong = (st.sequence[0] + 1) % 4;
+  const res = Games.saysTap(st, wrong);
+  return res.result === "wrong" && st.over && res.score === 1 &&
+    res.expected === st.sequence[0]; })());
+ok("says taps ignored while showing", (() => {
+  const st = Games.createSays("easy", 8);
+  Games.saysNextRound(st);
+  return Games.saysTap(st, st.sequence[0]).result === "ignored" && !st.over; })());
+
+// rewards + records
+ok("rewards scale with difficulty + score, capped", (() => {
+  const easy = Games.rewardFor("catch", "easy", 20, true);
+  const hard = Games.rewardFor("catch", "hard", 20, true);
+  const huge = Games.rewardFor("catch", "hard", 9999, true);
+  return hard.coins > easy.coins && hard.xp > easy.xp && huge.coins <= 72; })());
+ok("memory loss pays no coins, win pays", Games.rewardFor("memory", "normal", 80, false).coins === 0 &&
+   Games.rewardFor("memory", "normal", 80, true).coins > 0);
+ok("says reward grows with rounds", Games.rewardFor("says", "normal", 8, true).coins >
+   Games.rewardFor("says", "normal", 2, false).coins);
+ok("records normalise junk", (() => {
+  const r = Games.normaliseRecords({ best: { catch: -5, memory: 40.9 },
+    played: "x", difficulty: "nope" });
+  return r.best.catch === 0 && r.best.memory === 40 && r.played === 0 &&
+    r.difficulty === "normal" && Games.normaliseRecords(null).best.says === 0; })());
+ok("recordResult tracks best/played/wins/coins, input untouched", (() => {
+  const before = Games.emptyRecords();
+  const a = Games.recordResult(before, "catch", 18, true, 14);
+  const b = Games.recordResult(a.records, "catch", 9, false, 7);
+  return before.played === 0 && a.isBest && !b.isBest &&
+    b.records.best.catch === 18 && b.records.played === 2 &&
+    b.records.wins === 1 && b.records.coinsEarned === 21; })());
+
+// chat game requests
+ok("parse game requests", Games.parseGameRequest("play a game") === "any" &&
+   Games.parseGameRequest("treat catch please") === "catch" &&
+   Games.parseGameRequest("memory game") === "memory" &&
+   Games.parseGameRequest("padi says") === "says" &&
+   Games.parseGameRequest("do a backflip") === null);
+r = Brain.chatReply("play a game", ctx);
+ok("chat play a game opens hub", r.game === "any" && r.expression === "playful", JSON.stringify(r));
+r = Brain.chatReply("memory match", ctx);
+ok("chat memory match opens game", r.game === "memory", JSON.stringify(r));
+r = Brain.chatReply("i am bored", ctx);
+ok("bored reply suggests games", /Treat Catch/.test(r.text), r.text);
+r = Brain.chatReply("what can you do", ctx);
+ok("help mentions mini-games", /mini-games/.test(r.text), r.text);
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

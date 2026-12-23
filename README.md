@@ -30,6 +30,11 @@ vendored locally — no external models, works offline after first load).
 - **Walking**: Padi strolls around the room on his own (Wander), does fast
   laps and hops (Zoomies), or stays put — Style panel, remembered. Tap the
   floor and he walks there; Walk button, trick and chat command included.
+- **Mini-games** (Games tab, or say "play a game"): Treat Catch (slide the
+  basket, catch fish and golden stars, dodge chillies, combo bonuses),
+  Memory Match (flip-card pairs) and Padi Says (repeat his trick sequence).
+  Three difficulties, best scores, wins/played record, coin + XP rewards
+  paid into his care systems; Padi reacts while you play.
 - **Care systems**: belly/happy/energy meters decaying over real time,
   feeding menu (free fish, suya, jollof, cake...), coins, XP, levels,
   trick unlocks, daily coins, time-aware greetings.
@@ -48,11 +53,12 @@ vendored locally — no external models, works offline after first load).
   words anywhere.
 
 ## Tests
-- `node test-unit.js` — 104 tests (command parser, chat/Pidgin, meters, XP, voice + animation + face engines)
-- `node test-browser.js` — 48 tests (real 3D render pixel check, animations,
+- `node test-unit.js` — 137 tests (command parser, chat/Pidgin, meters, XP, voice + animation + face + games engines)
+- `node test-browser.js` — 62 tests (real 3D render pixel check, animations,
   chat, feeding, customise, poke, voice cards + amplitude lip-sync, walking /
   squash springs / movement modes / floor tap, face picker + blended
-  expressions / wink / chat faces / mood baseline, zero emoji, overflow,
+  expressions / wink / chat faces / mood baseline, mini-games hub + all three
+  games played to completion with rewards/records, zero emoji, overflow,
   screenshots)
 
 ## Publish steps (owner)
