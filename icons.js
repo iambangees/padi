@@ -53,7 +53,15 @@
     faceSleepy: '<circle cx="12" cy="12" r="9"/><path d="M6.8 10.6h3.4M13.8 10.6h3.4"/><circle cx="12" cy="15.8" r="1.5"/><path d="M17.5 4.5h3l-3 3h3"/>',
     faceSad: '<circle cx="12" cy="12" r="9"/><path d="M6.6 8.2l3 1.4M17.4 8.2l-3 1.4"/><circle cx="8.7" cy="11.4" r=".7" fill="currentColor"/><circle cx="15.3" cy="11.4" r=".7" fill="currentColor"/><path d="M8.3 17.3c1.1-1.2 2.4-1.8 3.7-1.8s2.6.6 3.7 1.8"/><path d="M6.2 13.2c-.7 1-.7 1.9 0 2.5.7-.6.7-1.5 0-2.5z"/>',
     faceWorried: '<circle cx="12" cy="12" r="9"/><path d="M6.8 8.6l3 1.2M17.2 8.6l-3 1.2"/><circle cx="8.7" cy="11.6" r=".7" fill="currentColor"/><circle cx="15.3" cy="11.6" r=".7" fill="currentColor"/><path d="M8.8 16.6c1-.7 2.1-1 3.2-1s2.2.3 3.2 1"/><path d="M18.6 11.5c-.8 1.1-.8 2.1 0 2.8.8-.7.8-1.7 0-2.8z"/>',
-    faceGrumpy: '<circle cx="12" cy="12" r="9"/><path d="M6.6 7.8l3.4 1.8M17.4 7.8L14 9.6"/><path d="M7 12h3.2M13.8 12H17"/><path d="M8.6 16.8h6.8"/>'
+    faceGrumpy: '<circle cx="12" cy="12" r="9"/><path d="M6.6 7.8l3.4 1.8M17.4 7.8L14 9.6"/><path d="M7 12h3.2M13.8 12H17"/><path d="M8.6 16.8h6.8"/>',
+    gamepad: '<path d="M7.5 8h9a5 5 0 0 1 4.9 6.1l-.7 2.6a2.6 2.6 0 0 1-4.4 1.1L14.6 16H9.4l-1.7 1.8a2.6 2.6 0 0 1-4.4-1.1l-.7-2.6A5 5 0 0 1 7.5 8z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.8" cy="11.2" r=".7" fill="currentColor"/><circle cx="18" cy="13.4" r=".7" fill="currentColor"/>',
+    basket: '<path d="M5 11h14l-1.6 8.2a2 2 0 0 1-2 1.6H8.6a2 2 0 0 1-2-1.6L5 11z"/><path d="M3.5 11h17M9 11l2.2-6.5a1.4 1.4 0 0 1 2.6 0L16 11M9.5 14.5v3M12 14.5v3M14.5 14.5v3"/>',
+    cards: '<rect x="4" y="6" width="11" height="15" rx="2"/><path d="M8 6V4.8A1.8 1.8 0 0 1 9.8 3h8.4A1.8 1.8 0 0 1 20 4.8v10.4a1.8 1.8 0 0 1-1.8 1.8H15"/><path d="M9.5 10.2s-1.8-1.4-1.8-2.9a1.1 1.1 0 0 1 1.8-.8 1.1 1.1 0 0 1 1.8.8c0 1.5-1.8 2.9-1.8 2.9z"/>',
+    trophy: '<path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0V4z"/><path d="M7.5 5.5H4.8a2.7 2.7 0 0 0 2.9 4.2M16.5 5.5h2.7a2.7 2.7 0 0 1-2.9 4.2M12 13.5V17M8.5 20.5h7M10 17h4l.7 3.5H9.3L10 17z"/>',
+    timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.8 1.8M9.5 2.8h5M12 2.8V6"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    flame: '<path d="M12 3s5.5 4.6 5.5 9.5A5.5 5.5 0 0 1 12 18a5.5 5.5 0 0 1-5.5-5.5C6.5 8.8 9 6.6 9.8 4.6c.7 1.6 1.8 2.7 3.2 3.4C12.6 6.2 12.2 4.6 12 3z"/><path d="M9.8 21h4.4"/>'
   };
   function icon(name, size) {
     size = size || 22;

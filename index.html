@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, sings, dances, backflips, walks around his room, chats in English or Pidgin, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, sings, dances, backflips, walks around his room, chats in English or Pidgin, plays three mini-games with you, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -65,6 +65,7 @@
     <button class="act" id="btnJoke"><span data-icon="laugh" data-size="24"></span>Joke</button>
     <button class="act" data-action="bath"><span data-icon="bath" data-size="24"></span>Bath</button>
     <button class="act" data-action="sleep"><span data-icon="moon" data-size="24"></span>Sleep</button>
+    <button class="act" id="btnGames"><span data-icon="gamepad" data-size="24"></span>Games</button>
     <button class="act" id="btnPhoto"><span data-icon="camera" data-size="24"></span>Photo</button>
   </nav>
 
@@ -99,6 +100,7 @@
     <button role="tab" class="tab selected" data-panel="chat" aria-selected="true"><span data-icon="chat" data-size="18"></span>Chat</button>
     <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
     <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
+    <button role="tab" class="tab" data-panel="games" aria-selected="false"><span data-icon="gamepad" data-size="18"></span>Games</button>
     <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
   </nav>
 
@@ -136,6 +138,56 @@
     <div class="face-grid" id="faceGrid" role="group" aria-label="Facial expressions"></div>
   </section>
 
+
+  <section class="panel" id="panel-games" role="tabpanel" hidden>
+    <div id="gamesHub">
+      <div class="games-head">
+        <div>
+          <h2><span data-icon="gamepad" data-size="18"></span> Mini-games</h2>
+          <p class="hint">Win coins and XP. Padi cheers, sulks and celebrates with you.</p>
+        </div>
+        <div class="games-stats" id="gamesStats" aria-label="Your game record"></div>
+      </div>
+      <h3>Difficulty</h3>
+      <div class="chip-row" id="difficultyRow" role="radiogroup" aria-label="Game difficulty"></div>
+      <p class="hint" id="difficultyHint"></p>
+      <div class="game-grid" id="gameGrid"></div>
+    </div>
+
+    <div id="gameStage" hidden>
+      <div class="game-top">
+        <button class="btn-ghost game-back" id="btnGameBack"><span data-icon="back" data-size="18"></span> All games</button>
+        <h2 id="gameTitle"></h2>
+        <span class="pill" id="gameDiffPill"></span>
+      </div>
+      <p class="hint" id="gameHow"></p>
+      <div class="game-hud" id="gameHud" aria-live="polite"></div>
+
+      <div id="catchWrap" hidden>
+        <canvas id="catchCanvas" width="640" height="560" tabindex="0"
+          aria-label="Treat Catch game. Drag or use left and right arrow keys to move the basket."></canvas>
+        <div class="game-controls">
+          <button class="btn-primary" id="btnCatchStart"><span data-icon="play" data-size="18"></span> Start catching</button>
+        </div>
+      </div>
+
+      <div id="memoryWrap" hidden>
+        <div class="memory-grid" id="memoryGrid" role="group" aria-label="Memory match cards"></div>
+        <div class="game-controls">
+          <button class="btn-secondary" id="btnMemoryRestart"><span data-icon="replay" data-size="18"></span> New shuffle</button>
+        </div>
+      </div>
+
+      <div id="saysWrap" hidden>
+        <div class="says-grid" id="saysGrid" role="group" aria-label="Padi Says pads"></div>
+        <div class="game-controls">
+          <button class="btn-primary" id="btnSaysStart"><span data-icon="play" data-size="18"></span> Start sequence</button>
+        </div>
+      </div>
+
+      <div class="game-result" id="gameResult" hidden role="status"></div>
+    </div>
+  </section>
   <section class="panel" id="panel-style" role="tabpanel" hidden>
     <h3>Fur colour</h3>
     <div class="swatch-row" id="furRow" role="radiogroup" aria-label="Fur colour"></div>
@@ -179,6 +231,7 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="three.min.js"></script>
 <script src="icons.js"></script>
+<script src="games.js"></script>
 <script src="brain.js"></script>
 <script src="voice.js"></script>
 <script src="anim.js"></script>

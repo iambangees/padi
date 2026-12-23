@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -9,13 +9,14 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, lastSeen: Date.now(), lastDay: "", greetedDay: ""
+    coins: 40, xp: 0, level: 1, games: null, lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
   var state;
   try {
     state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("padi-v1") || "{}"));
     state.meters = Object.assign({}, DEFAULTS.meters, state.meters || {});
-  } catch (e) { state = Object.assign({}, DEFAULTS); }
+    state.games = Games.normaliseRecords(state.games);
+  } catch (e) { state = Object.assign({}, DEFAULTS); state.games = Games.normaliseRecords(null); }
 
   // decay over real elapsed time (cap at 48h so a holiday is not a tragedy)
   var hoursAway = Math.min((Date.now() - (state.lastSeen || Date.now())) / 3600000, 48);
@@ -220,20 +221,12 @@
 
   /* ---------- tabs ---------- */
   document.querySelectorAll(".tab").forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      document.querySelectorAll(".tab").forEach(function (t) {
-        t.classList.toggle("selected", t === tab);
-        t.setAttribute("aria-selected", String(t === tab));
-      });
-      ["chat", "feed", "tricks", "style"].forEach(function (p) {
-        $("panel-" + p).hidden = p !== tab.getAttribute("data-panel");
-      });
-    });
+    tab.addEventListener("click", function () { switchPanel(tab.getAttribute("data-panel")); });
   });
 
   /* ---------- chat ---------- */
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
-    "How are you?", "Walk around", "Make a face", "I am bored", "Dance", "What can you do?"];
+    "How are you?", "Walk around", "Make a face", "Play a game", "I am bored", "Dance", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -251,6 +244,9 @@
     if (reply.action) doAction(reply.action);
     if (reply.expression) pet.setExpression(reply.expression, 4.5);
     say(reply.text);
+    if (reply.game) setTimeout(function () {
+      openGames(reply.game === "any" ? null : reply.game);
+    }, 400);
     gainXp(5, 2);
     renderMeters(); save();
     return reply;
@@ -520,12 +516,9 @@
     doAction("sleep"); say(state.pidgin ? "Make I rest small..." : "Resting...", false);
   });
   $("btnPlay").addEventListener("click", function () {
-    state.meters.energy = Brain.clamp(state.meters.energy - 8);
-    state.coins += 5;
-    doAction("dance");
-    say(state.pidgin ? "Play time! I even find 5 coins for ground." : "Play time. I even found 5 coins.", false);
-    toast("+5 coins from playing");
-    renderMeters(); save();
+    openGames();
+    say(state.pidgin ? "Play time! Pick game, make we win coins." :
+      "Play time. Pick a game and let us win some coins.", false);
   });
 
   /* ---------- tricks ---------- */
@@ -588,6 +581,492 @@
     $("faceGrid").appendChild(b);
   });
   renderEmotion(pet.expression());
+
+
+  /* ---------- mini-games (Day 4) ---------- */
+  var currentGame = null, gameFinished = false;
+  var gameTimers = [], catchRaf = null, memoryClock = null;
+  function later(fn, ms) { var id = setTimeout(fn, ms); gameTimers.push(id); return id; }
+  function clearGameTimers() {
+    gameTimers.forEach(clearTimeout); gameTimers = [];
+    if (catchRaf) cancelAnimationFrame(catchRaf); catchRaf = null;
+    if (memoryClock) clearInterval(memoryClock); memoryClock = null;
+  }
+  function switchPanel(name) {
+    document.querySelectorAll(".tab").forEach(function (t) {
+      var on = t.getAttribute("data-panel") === name;
+      t.classList.toggle("selected", on);
+      t.setAttribute("aria-selected", String(on));
+    });
+    ["chat", "feed", "tricks", "games", "style"].forEach(function (p) {
+      $("panel-" + p).hidden = p !== name;
+    });
+  }
+  function hudPill(icon, text, hot) {
+    return '<span class="pill' + (hot ? " hot" : "") + '">' + Icons.icon(icon, 15) +
+      "<span></span></span>";
+  }
+  function setHud(items) {
+    var hud = $("gameHud"); hud.innerHTML = "";
+    items.forEach(function (it) {
+      var wrap = document.createElement("span");
+      wrap.innerHTML = hudPill(it.icon, it.text, it.hot);
+      var pill = wrap.firstChild;
+      pill.children[1].textContent = it.text;
+      hud.appendChild(pill);
+    });
+  }
+  function renderGamesHub() {
+    var rec = state.games;
+    var stats = $("gamesStats"); stats.innerHTML = "";
+    [[ "trophy", rec.wins + " wins" ], [ "gamepad", rec.played + " played" ],
+     [ "coin", rec.coinsEarned + " coins won" ]].forEach(function (pair) {
+      var wrap = document.createElement("span");
+      wrap.innerHTML = hudPill(pair[0], pair[1], false);
+      wrap.firstChild.children[1].textContent = pair[1];
+      stats.appendChild(wrap.firstChild);
+    });
+    var dRow = $("difficultyRow"); dRow.innerHTML = "";
+    Object.keys(Games.DIFFICULTIES).forEach(function (id) {
+      var d = Games.DIFFICULTIES[id];
+      var b = document.createElement("button");
+      b.className = "chip" + (rec.difficulty === id ? " selected" : "");
+      b.type = "button"; b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(rec.difficulty === id));
+      b.setAttribute("data-difficulty", id);
+      b.textContent = d.name;
+      b.addEventListener("click", function () {
+        state.games.difficulty = id; save(); SFX.pop(); renderGamesHub();
+      });
+      dRow.appendChild(b);
+    });
+    $("difficultyHint").textContent = Games.difficulty(rec.difficulty).desc +
+      ". Applies to all three games.";
+    var grid = $("gameGrid"); grid.innerHTML = "";
+    Games.GAMES.forEach(function (g) {
+      var b = document.createElement("button");
+      b.className = "game-card"; b.type = "button";
+      b.setAttribute("data-game", g.id);
+      b.innerHTML = '<span class="game-ico">' + Icons.icon(g.icon, 26) + "</span>" +
+        "<b></b><span></span>" +
+        '<span class="best">' + Icons.icon("trophy", 14) + "<span></span></span>";
+      b.children[1].textContent = g.name;
+      b.children[2].textContent = g.desc;
+      b.children[3].children[1].textContent =
+        rec.best[g.id] > 0 ? "Best: " + rec.best[g.id] : "No score yet — be the first";
+      b.addEventListener("click", function () { openGame(g.id); });
+      grid.appendChild(b);
+    });
+  }
+  function openGames(gameId) {
+    switchPanel("games");
+    if (gameId && Games.gameById(gameId)) openGame(gameId);
+    else { closeGameToHub(); }
+    $("panel-games").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function closeGameToHub() {
+    clearGameTimers();
+    currentGame = null;
+    $("gameStage").hidden = true;
+    $("gamesHub").hidden = false;
+    renderGamesHub();
+  }
+  function openGame(id) {
+    clearGameTimers();
+    currentGame = id; gameFinished = false;
+    var g = Games.gameById(id);
+    $("gamesHub").hidden = true;
+    $("gameStage").hidden = false;
+    $("gameTitle").textContent = g.name;
+    $("gameHow").textContent = g.how;
+    $("gameDiffPill").textContent = Games.difficulty(state.games.difficulty).name;
+    $("gameResult").hidden = true;
+    $("catchWrap").hidden = id !== "catch";
+    $("memoryWrap").hidden = id !== "memory";
+    $("saysWrap").hidden = id !== "says";
+    SFX.pop();
+    pet.setExpression("curious", 3);
+    if (id === "catch") initCatch();
+    else if (id === "memory") startMemory();
+    else initSays();
+  }
+  $("btnGameBack").addEventListener("click", closeGameToHub);
+  $("btnGames").addEventListener("click", function () {
+    openGames();
+    say(state.pidgin ? "Game time! Pick one, make we play." :
+      "Game time. Pick one and let us play.", false);
+  });
+
+  function finishGame(id, score, won, headline, detail) {
+    if (gameFinished) return;
+    gameFinished = true;
+    var reward = Games.rewardFor(id, state.games.difficulty, score, won);
+    var recorded = Games.recordResult(state.games, id, score, won, reward.coins);
+    recorded.records.difficulty = state.games.difficulty;
+    state.games = recorded.records;
+    state.coins += reward.coins;
+    state.meters.energy = Brain.clamp(state.meters.energy - 4);
+    var box = $("gameResult");
+    box.hidden = false;
+    box.innerHTML = "<b></b><span></span>" +
+      '<span class="reward"></span>' +
+      '<div class="game-controls"><button class="btn-primary" id="btnPlayAgain">' +
+      Icons.icon("replay", 18) + " Play again</button>" +
+      '<button class="btn-secondary" id="btnResultHub">' + Icons.icon("gamepad", 18) +
+      " All games</button></div>";
+    box.children[0].textContent = headline + (recorded.isBest && score > 0 ? " New best score." : "");
+    box.children[1].textContent = detail;
+    box.children[2].textContent = "+" + reward.coins + " coins, +" + reward.xp + " XP";
+    $("btnPlayAgain").addEventListener("click", function () { openGame(id); });
+    $("btnResultHub").addEventListener("click", closeGameToHub);
+    if (won) {
+      pet.play("dance"); SFX.chime();
+      pet.setExpression("proud", 4.5);
+      say(state.pidgin ? "Champion! Na you win am. I proud of you die." :
+        "Champion. You won, and I am so proud of you.", false);
+    } else {
+      pet.play("happy"); SFX.pop();
+      pet.setExpression("playful", 4);
+      say(state.pidgin ? "No wahala, we go try again. You still collect small reward." :
+        "No worries, we go again. You still earned a little reward.", false);
+    }
+    gainXp(reward.xp, won ? 7 : 3);
+    renderMeters(); save();
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  /* ----- Treat Catch ----- */
+  var catchGame = null, catchTargetX = 0.5, catchLastTs = 0, catchPopups = [];
+  function catchHud() {
+    if (!catchGame) return;
+    setHud([
+      { icon: "target", text: "Score " + catchGame.score },
+      { icon: "timer", text: Math.ceil(catchGame.timeLeft) + "s left",
+        hot: catchGame.timeLeft <= 5 && !catchGame.over },
+      { icon: "flame", text: "Combo x" + catchGame.combo, hot: catchGame.combo >= 4 },
+      { icon: "basket", text: catchGame.caught + " caught" }
+    ]);
+  }
+  function drawFishShape(g, x, y, s, body, fin) {
+    g.save(); g.translate(x, y);
+    g.fillStyle = fin;
+    g.beginPath(); g.moveTo(-s * 0.7, 0); g.lineTo(-s * 1.25, -s * 0.55);
+    g.lineTo(-s * 1.25, s * 0.55); g.closePath(); g.fill();
+    g.fillStyle = body;
+    g.beginPath(); g.ellipse(0, 0, s, s * 0.62, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#232946";
+    g.beginPath(); g.arc(s * 0.45, -s * 0.15, s * 0.11, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  function drawStarShape(g, x, y, s) {
+    g.save(); g.translate(x, y); g.fillStyle = "#ffd23d";
+    g.strokeStyle = "#e8a10c"; g.lineWidth = 2;
+    g.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var r = i % 2 ? s * 0.45 : s, a = -Math.PI / 2 + i * Math.PI / 5;
+      var px = Math.cos(a) * r, py = Math.sin(a) * r;
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath(); g.fill(); g.stroke(); g.restore();
+  }
+  function drawChilliShape(g, x, y, s) {
+    g.save(); g.translate(x, y); g.rotate(0.5);
+    g.fillStyle = "#e63b3b";
+    g.beginPath();
+    g.moveTo(0, -s);
+    g.quadraticCurveTo(s * 1.1, -s * 0.2, s * 0.35, s * 1.15);
+    g.quadraticCurveTo(s * 0.1, s * 0.35, -s * 0.45, -s * 0.55);
+    g.closePath(); g.fill();
+    g.strokeStyle = "#2e9e5b"; g.lineWidth = 4; g.lineCap = "round";
+    g.beginPath(); g.moveTo(0, -s); g.quadraticCurveTo(s * 0.3, -s * 1.35, s * 0.7, -s * 1.4); g.stroke();
+    g.restore();
+  }
+  function drawCatch() {
+    var c = $("catchCanvas"), g = c.getContext("2d");
+    var W = c.width, H = c.height;
+    var grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#2b3a67"); grad.addColorStop(0.78, "#3a4a80");
+    grad.addColorStop(0.78, "#6b4a2f"); grad.addColorStop(1, "#54381f");
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    /* bunting */
+    var cols = ["#ffb84d", "#ff7ba5", "#4fe0c0", "#b79ced"];
+    for (var i = 0; i < 9; i++) {
+      g.fillStyle = cols[i % 4];
+      var bx = 26 + i * (W - 52) / 8, by = 20 + Math.sin(i / 8 * Math.PI) * 16;
+      g.beginPath(); g.moveTo(bx - 13, by); g.lineTo(bx + 13, by);
+      g.lineTo(bx, by + 24); g.closePath(); g.fill();
+    }
+    if (!catchGame) {
+      g.fillStyle = "rgba(244,246,255,.92)";
+      g.font = "700 30px system-ui, sans-serif"; g.textAlign = "center";
+      g.fillText("Treats will fall from up here", W / 2, H * 0.42);
+      g.font = "500 20px system-ui, sans-serif"; g.fillStyle = "rgba(169,180,216,.95)";
+      g.fillText("Catch fish and golden stars. Dodge chillies.", W / 2, H * 0.42 + 38);
+    } else {
+      catchGame.items.forEach(function (it) {
+        var x = (it.x + Math.sin(it.sway) * 0.012) * W, y = it.y * H;
+        if (it.kind === "fish") drawFishShape(g, x, y, 21, "#ffb84d", "#ff8a3d");
+        else if (it.kind === "golden") drawStarShape(g, x, y, 22);
+        else drawChilliShape(g, x, y, 18);
+      });
+    }
+    /* basket */
+    var bx2 = (catchGame ? catchGame.basketX : catchTargetX) * W;
+    var by2 = Games.BASKET_Y * H;
+    var half = (catchGame ? catchGame.preset.basketHalf : 0.115) * W;
+    g.fillStyle = "#a9744f";
+    g.beginPath();
+    g.moveTo(bx2 - half, by2); g.lineTo(bx2 + half, by2);
+    g.lineTo(bx2 + half * 0.78, by2 + 52); g.lineTo(bx2 - half * 0.78, by2 + 52);
+    g.closePath(); g.fill();
+    g.strokeStyle = "rgba(84,56,31,.65)"; g.lineWidth = 3;
+    [-0.55, -0.2, 0.2, 0.55].forEach(function (f) {
+      g.beginPath(); g.moveTo(bx2 + half * f, by2 + 3);
+      g.lineTo(bx2 + half * f * 0.82, by2 + 50); g.stroke();
+    });
+    g.fillStyle = "#c98d5f";
+    if (g.roundRect) { g.beginPath(); g.roundRect(bx2 - half - 5, by2 - 9, half * 2 + 10, 15, 7); g.fill(); }
+    else g.fillRect(bx2 - half - 5, by2 - 9, half * 2 + 10, 15);
+    /* paw on the basket */
+    g.fillStyle = "rgba(58,28,0,.55)";
+    [[-14, 26, 6], [0, 20, 7], [14, 26, 6], [0, 36, 9]].forEach(function (p) {
+      g.beginPath(); g.ellipse(bx2 + p[0], by2 + p[1], p[2], p[2] * 0.85, 0, 0, Math.PI * 2); g.fill();
+    });
+    /* score popups */
+    catchPopups = catchPopups.filter(function (p) { return p.life > 0; });
+    catchPopups.forEach(function (p) {
+      g.globalAlpha = Math.max(0, Math.min(1, p.life));
+      g.fillStyle = p.color; g.font = "800 24px system-ui, sans-serif"; g.textAlign = "center";
+      g.fillText(p.text, p.x * W, p.y * H);
+      g.globalAlpha = 1;
+    });
+  }
+  function initCatch() {
+    catchGame = null; catchTargetX = 0.5; catchPopups = [];
+    $("btnCatchStart").hidden = false;
+    setHud([{ icon: "target", text: "Score 0" }, { icon: "timer", text: "30s" },
+            { icon: "flame", text: "Combo x0" }, { icon: "basket", text: "0 caught" }]);
+    drawCatch();
+  }
+  function startCatch() {
+    clearGameTimers(); gameFinished = false;
+    catchGame = Games.createCatch(state.games.difficulty);
+    catchTargetX = 0.5; catchPopups = [];
+    $("gameResult").hidden = true;
+    $("btnCatchStart").hidden = true;
+    pet.setExpression("playful", 3);
+    say(state.pidgin ? "Treats dey fall! Catch dem!" : "Treats are falling. Catch them.", false);
+    catchLastTs = performance.now();
+    var tick = function (ts) {
+      if (!catchGame || currentGame !== "catch") return;
+      var dt = (ts - catchLastTs) / 1000; catchLastTs = ts;
+      Games.stepCatch(catchGame, dt, catchTargetX);
+      catchPopups.forEach(function (p) { p.life -= dt * 1.1; p.y -= dt * 0.07; });
+      catchGame.events.forEach(function (ev) {
+        if (ev.type === "catch") {
+          SFX.pop();
+          catchPopups.push({ x: ev.x, y: Games.BASKET_Y - 0.05, life: 1,
+            text: "+" + ev.points, color: ev.kind === "golden" ? "#ffd23d" : "#4fe0c0" });
+          if (ev.combo === 4 || ev.combo === 8) {
+            pet.setExpression("joyful", 2.4); SFX.chime();
+            catchPopups.push({ x: 0.5, y: 0.3, life: 1.2,
+              text: "Combo x" + ev.combo, color: "#ffb84d" });
+          }
+        } else if (ev.type === "chilli") {
+          SFX.thud(); pet.setExpression("surprised", 1.8);
+          catchPopups.push({ x: ev.x, y: Games.BASKET_Y - 0.05, life: 1,
+            text: ev.points + " chilli", color: "#ff7b7b" });
+        }
+      });
+      drawCatch(); catchHud();
+      if (catchGame.over) {
+        var threshold = { easy: 12, normal: 16, hard: 20 }[state.games.difficulty];
+        finishGame("catch", catchGame.score, catchGame.score >= threshold,
+          catchGame.score >= threshold ? "Basket full, champion." : "Time up.",
+          "You caught " + catchGame.caught + " treats, best combo x" +
+          catchGame.bestCombo + ", and dodged all but " + catchGame.chillies +
+          " chillies. Score " + catchGame.score + ".");
+        return;
+      }
+      catchRaf = requestAnimationFrame(tick);
+    };
+    catchRaf = requestAnimationFrame(tick);
+    catchHud();
+  }
+  $("btnCatchStart").addEventListener("click", startCatch);
+  (function bindCatchPointer() {
+    var c = $("catchCanvas"), dragging = false;
+    function moveTo(clientX) {
+      var r = c.getBoundingClientRect();
+      catchTargetX = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      if (!catchGame) drawCatch();
+    }
+    c.addEventListener("pointerdown", function (e) {
+      dragging = true; c.setPointerCapture(e.pointerId); moveTo(e.clientX);
+    });
+    c.addEventListener("pointermove", function (e) { if (dragging) moveTo(e.clientX); });
+    c.addEventListener("pointerup", function () { dragging = false; });
+    c.addEventListener("pointercancel", function () { dragging = false; });
+    c.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft") { catchTargetX = Math.max(0, catchTargetX - 0.09); e.preventDefault(); }
+      if (e.key === "ArrowRight") { catchTargetX = Math.min(1, catchTargetX + 0.09); e.preventDefault(); }
+      if (!catchGame) drawCatch();
+    });
+  })();
+
+  /* ----- Memory Match ----- */
+  var memGame = null, memStartMs = 0;
+  function memoryHud() {
+    if (!memGame) return;
+    var secs = memGame.over ? Math.round(memGame.elapsedMs / 1000)
+      : Math.floor((Date.now() - memStartMs) / 1000);
+    setHud([
+      { icon: "cards", text: memGame.matchedPairs + "/" + memGame.preset.pairs + " pairs" },
+      { icon: "target", text: memGame.moves + " moves" },
+      { icon: "timer", text: secs + "s" }
+    ]);
+  }
+  function renderMemory() {
+    var grid = $("memoryGrid");
+    grid.style.gridTemplateColumns = "repeat(" + memGame.preset.cols + ", 1fr)";
+    grid.innerHTML = "";
+    memGame.cards.forEach(function (card) {
+      var b = document.createElement("button");
+      b.className = "mem-card" + (card.faceUp || card.matched ? " up" : "") +
+        (card.matched ? " matched" : "");
+      b.type = "button";
+      b.setAttribute("data-card", card.index);
+      b.setAttribute("aria-label", card.matched ? "Matched " + card.face :
+        card.faceUp ? card.face : "Hidden card " + (card.index + 1));
+      b.innerHTML = '<span class="mem-inner">' +
+        '<span class="mem-face mem-back">' + Icons.icon("paw", 30) + "</span>" +
+        '<span class="mem-face mem-front">' + Icons.icon(card.face, 32) + "</span></span>";
+      b.addEventListener("click", function () { flipCard(card.index); });
+      grid.appendChild(b);
+    });
+    memoryHud();
+  }
+  function startMemory() {
+    clearGameTimers(); gameFinished = false;
+    memGame = Games.createMemory(state.games.difficulty);
+    memStartMs = Date.now();
+    $("gameResult").hidden = true;
+    renderMemory();
+    memoryClock = setInterval(memoryHud, 500);
+  }
+  function flipCard(index) {
+    if (!memGame || gameFinished) return;
+    var res = Games.flipMemory(memGame, index, Date.now());
+    if (res.result === "ignored") return;
+    SFX.pop();
+    renderMemory();
+    if (res.result === "match") {
+      SFX.chime(); pet.setExpression("joyful", 2);
+    } else if (res.result === "miss") {
+      pet.setExpression("curious", 1.6);
+      later(function () { Games.resolveMemory(memGame); renderMemory(); }, 780);
+    } else if (res.result === "won") {
+      if (memoryClock) clearInterval(memoryClock); memoryClock = null;
+      var score = Games.memoryScore(memGame);
+      finishGame("memory", score, true, "Every pair found.",
+        "You matched " + memGame.preset.pairs + " pairs in " + memGame.moves +
+        " moves and " + Math.round(memGame.elapsedMs / 1000) + " seconds. Score " + score + ".");
+    }
+    memoryHud();
+  }
+  $("btnMemoryRestart").addEventListener("click", startMemory);
+
+  /* ----- Padi Says ----- */
+  var saysGame = null;
+  function saysHud(text) {
+    setHud([
+      { icon: "gamepad", text: saysGame && saysGame.round ? "Round " + saysGame.round : "Ready" },
+      { icon: "target", text: text || "Watch Padi" }
+    ]);
+  }
+  function flashPad(i, ms) {
+    var pad = document.querySelector('[data-pad="' + i + '"]');
+    if (!pad) return;
+    pad.classList.add("lit");
+    tone(Games.SAYS_PADS[i].tone, Games.SAYS_PADS[i].tone, 0.32, "triangle", 0.13);
+    later(function () { pad.classList.remove("lit"); }, ms || 300);
+  }
+  function setPadsEnabled(on) {
+    document.querySelectorAll(".says-pad").forEach(function (p) { p.disabled = !on; });
+  }
+  function initSays() {
+    saysGame = null;
+    var grid = $("saysGrid"); grid.innerHTML = "";
+    Games.SAYS_PADS.forEach(function (pad, i) {
+      var b = document.createElement("button");
+      b.className = "says-pad"; b.type = "button"; b.disabled = true;
+      b.setAttribute("data-pad", i);
+      b.innerHTML = Icons.icon(pad.icon, 34) + "<span></span>";
+      b.children[1].textContent = pad.name;
+      b.addEventListener("click", function () { tapPad(i); });
+      grid.appendChild(b);
+    });
+    $("btnSaysStart").hidden = false;
+    saysHud("Press start when ready");
+  }
+  function showSequence() {
+    saysGame.phase = "showing";
+    setPadsEnabled(false);
+    saysHud("Watch Padi...");
+    pet.setExpression("curious", 3);
+    var step = saysGame.preset.flashMs + saysGame.preset.gapMs;
+    saysGame.sequence.forEach(function (padIdx, i) {
+      later(function () { flashPad(padIdx, saysGame.preset.flashMs); }, 450 + i * step);
+    });
+    later(function () {
+      if (!saysGame || saysGame.over) return;
+      saysGame.phase = "input";
+      setPadsEnabled(true);
+      saysHud("Your turn — " + saysGame.sequence.length + " taps");
+      pet.setExpression("playful", 2.4);
+    }, 450 + saysGame.sequence.length * step + 120);
+  }
+  function startSays() {
+    clearGameTimers(); gameFinished = false;
+    initSays();
+    saysGame = Games.createSays(state.games.difficulty);
+    $("gameResult").hidden = true;
+    $("btnSaysStart").hidden = true;
+    Games.saysNextRound(saysGame);
+    say(state.pidgin ? "Watch me well well, then repeat am." :
+      "Watch me carefully, then repeat it.", false);
+    showSequence();
+  }
+  function tapPad(i) {
+    if (!saysGame || saysGame.phase !== "input" || gameFinished) return;
+    flashPad(i, 280);
+    var res = Games.saysTap(saysGame, i);
+    if (res.result === "correct") {
+      saysHud(res.remaining + " more to go");
+    } else if (res.result === "round-complete") {
+      setPadsEnabled(false);
+      SFX.chime(); pet.play("jump"); pet.setExpression("proud", 2.6);
+      saysHud("Round " + res.round + " complete");
+      later(function () {
+        if (!saysGame || currentGame !== "says") return;
+        Games.saysNextRound(saysGame);
+        showSequence();
+      }, 1050);
+    } else if (res.result === "wrong") {
+      setPadsEnabled(false);
+      SFX.thud(); pet.setExpression("surprised", 3);
+      later(function () { flashPad(res.expected, 520); }, 350);
+      var score = res.score;
+      later(function () {
+        finishGame("says", score, score >= 5,
+          score >= 5 ? "Sharp memory, champion." : "Sequence broken.",
+          "You completed " + score + (score === 1 ? " round" : " rounds") +
+          " before the sequence caught you. Padi highlighted the pad you missed.");
+      }, 1100);
+    }
+  }
+  $("btnSaysStart").addEventListener("click", startSays);
+  renderGamesHub();
 
   /* ---------- style ---------- */
   var FUR_COLOURS = {
@@ -677,6 +1156,31 @@
   window.__padi.face = Face;
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
+  window.__padi.games = {
+    openGames: openGames, openGame: openGame, startCatch: startCatch,
+    startMemory: startMemory, startSays: startSays, tapPad: tapPad,
+    setCatchTarget: function (x) { catchTargetX = x; },
+    debugCatchClock: function (secondsLeft) {
+      if (catchGame) catchGame.elapsed = catchGame.preset.duration - secondsLeft;
+    },
+    snapshot: function () {
+      return { current: currentGame, finished: gameFinished,
+        records: state.games,
+        catch: catchGame && { score: catchGame.score, combo: catchGame.combo,
+          caught: catchGame.caught, over: catchGame.over,
+          timeLeft: catchGame.timeLeft, items: catchGame.items.length,
+          itemsList: catchGame.items.map(function (it) {
+            return { kind: it.kind, x: it.x, y: it.y }; }),
+          basketX: catchGame.basketX },
+        memory: memGame && { moves: memGame.moves,
+          matchedPairs: memGame.matchedPairs, over: memGame.over,
+          cards: memGame.cards.map(function (c) {
+            return { face: c.face, faceUp: c.faceUp, matched: c.matched }; }) },
+        says: saysGame && { round: saysGame.round, phase: saysGame.phase,
+          sequence: saysGame.sequence.slice(), score: saysGame.score,
+          over: saysGame.over } };
+    }
+  };
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(function () {});
