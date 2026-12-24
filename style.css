@@ -244,3 +244,30 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
   .game-card{grid-template-columns:46px 1fr;align-items:start}
   .game-card .game-ico{grid-row:span 3}
 }
+
+/* Day 5 chat brain: memory card */
+.memory-card{margin-top:14px;border-radius:16px;padding:13px 14px;
+  background:linear-gradient(160deg,rgba(79,224,192,.13),rgba(255,184,77,.1));
+  border:1px solid rgba(79,224,192,.35)}
+.memory-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.memory-head h3{margin:0;display:flex;align-items:center;gap:7px;color:var(--text)}
+.memory-head h3 svg{color:var(--teal)}
+.memory-head .pill svg{color:var(--teal)}
+#memoryEmpty{margin:8px 0 0}
+.memory-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+.memory-list:empty{margin-top:0}
+.memory-item{display:inline-flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;
+  border-radius:999px;background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.18);font-size:13.5px;animation:pop .22s}
+.memory-item svg{color:var(--accent);flex:0 0 auto}
+.memory-item b{color:var(--muted);font-weight:600}
+.memory-item .forget{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  border:0;background:rgba(255,255,255,.12);color:var(--muted);transition:all .13s}
+.memory-item .forget:hover,.memory-item .forget:active{background:var(--danger);color:#3d0a0a}
+.teach-row{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.teach{padding:8px 12px;border-radius:999px;font-size:13px;color:var(--teal);
+  background:transparent;border:1px dashed rgba(79,224,192,.55);transition:all .13s}
+.teach:active{transform:scale(.96);background:rgba(79,224,192,.16)}
+.memory-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}
+.memory-actions .btn-ghost{padding:9px 13px;font-size:13.5px}
+.memory-actions .btn-ghost.danger{color:var(--danger);border-color:rgba(255,123,123,.5)}
