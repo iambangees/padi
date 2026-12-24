@@ -11,9 +11,16 @@ vendored locally — no external models, works offline after first load).
   note to share.
 - **Voice commands** (Chrome-style speech recognition): "do a backflip",
   "sing", "dance", "how far"... Typing always works everywhere.
-- **Chat**: personality brain in English or Pidgin mode. He learns your name
-  and his own name, tells jokes/riddles/facts/stories, greets by time of day,
-  answers by mood. Replies can be spoken aloud.
+- **Chat**: personality brain in English or Pidgin — yarn Pidgin and he
+  answers in Pidgin even with the toggle off. He **remembers** what you teach
+  him (favourite food/colour/game/song, city, hobby, birthday, best friend,
+  dream, free notes via "remember that..."), recalls it in greetings and
+  replies, shows it on a memory card in the Chat tab, and forgets single
+  facts or everything on request — all on-device. He teaches Pidgin phrases,
+  runs a Pidgin quiz, looks words up in his dictionary, tells proverbs,
+  two-step riddles with hints, jokes/facts/stories that never repeat back to
+  back ("another one" keeps them coming), and answers by mood, time and
+  Naija life (NEPA, rain, football...). Replies can be spoken aloud.
 - **Animations**: backflip, sing (mic + floating notes), dance, wave, jump,
   spin, sleep, laugh, eat, drink, bath, dizzy fall, sad/happy, and different
   poke reactions for head / body / belly. Spring squash-and-stretch, ear-flop
@@ -53,13 +60,14 @@ vendored locally — no external models, works offline after first load).
   words anywhere.
 
 ## Tests
-- `node test-unit.js` — 137 tests (command parser, chat/Pidgin, meters, XP, voice + animation + face + games engines)
-- `node test-browser.js` — 62 tests (real 3D render pixel check, animations,
+- `node test-unit.js` — 192 tests (command parser, chat/Pidgin/memory, meters, XP, voice + animation + face + games engines)
+- `node test-browser.js` — 73 tests (real 3D render pixel check, animations,
   chat, feeding, customise, poke, voice cards + amplitude lip-sync, walking /
   squash springs / movement modes / floor tap, face picker + blended
   expressions / wink / chat faces / mood baseline, mini-games hub + all three
-  games played to completion with rewards/records, zero emoji, overflow,
-  screenshots)
+  games played to completion with rewards/records, memory card
+  teach/recall/forget + Pidgin auto-detect/lesson + two-step riddle,
+  zero emoji, overflow, screenshots)
 
 ## Publish steps (owner)
 1. Create empty public repo **`padi`** on GitHub (no README).

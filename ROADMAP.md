@@ -49,7 +49,23 @@ polish pass before done.
   catch", "memory match", "padi says"); Games button in the action bar;
   Feed "Play together" now opens the hub. Tests 137 unit + 62 browser.
   SW padi-v6.
-- [ ] **Day 5 — Chat brain depth**: memory, Pidgin expansion.
+- [x] **Day 5 — Chat brain depth** (2026-12-24): persistent on-device
+  memory — 9 slots (favourite food/colour/game/song, city, hobby,
+  birthday, best friend, dream) + free "remember that..." notes, taught in
+  English or Pidgin phrasings, recalled by question, woven into greetings,
+  hungry/bored/sad replies and fallbacks; memory card in the Chat tab
+  (fact chips with per-fact forget, teach-starter chips that prefill the
+  input, ask/forget-everything actions). Pidgin expansion — auto-detection
+  (yarn Pidgin, he answers Pidgin even with the toggle off), 12-phrase
+  teacher, 26-word dictionary lookup, Pidgin quiz, speak-Pidgin/English
+  switching, Pidgin jokes/facts/riddles/stories/proverbs. Chat depth —
+  two-step riddles with hints/retries, "another one" follow-ups that never
+  repeat the last joke/fact/story/proverb/phrase, "do it again", yes/no/
+  why/and-you, feelings, compliments, NEPA/rain/heat/football/money/
+  school/work topics, honest identity, level-as-age, time/date.
+  Tests 192 unit + 73 browser. SW padi-v7.
+  Honest limit: still a rule-based brain, not a cloud AI — it only knows
+  what its patterns catch, and memory never leaves the device.
 - [ ] **Day 6 — Outfits / rooms / shop depth**
 - [ ] **Day 7 — Sing-along songs + dance choreography**
 - [ ] **Day 8 — Camera AR-ish photo mode**

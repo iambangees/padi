@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, sings, dances, backflips, walks around his room, chats in English or Pidgin, plays three mini-games with you, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings, dances, backflips, walks around his room, plays three mini-games with you, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -108,9 +108,22 @@
     <div class="chat-log" id="chatLog" aria-live="polite"></div>
     <div class="quick-row" id="quickRow"></div>
     <form class="chat-form" id="chatForm">
-      <input id="chatInput" type="text" maxlength="200" placeholder="Talk to Padi... try: do a backflip" autocomplete="off" aria-label="Message Padi">
+      <input id="chatInput" type="text" maxlength="200" placeholder="Talk to Padi... try: my favourite food is jollof" autocomplete="off" aria-label="Message Padi">
       <button type="submit" class="btn-primary send" aria-label="Send"><span data-icon="send" data-size="20"></span></button>
     </form>
+    <div class="memory-card" id="memoryCard">
+      <div class="memory-head">
+        <h3><span data-icon="brain" data-size="17"></span> What Padi remembers</h3>
+        <span class="pill" id="memoryCount">0 facts</span>
+      </div>
+      <p class="hint" id="memoryEmpty">Teach him about you and he keeps it on this device only. Try a starter below, or say: remember that...</p>
+      <div class="memory-list" id="memoryList" aria-label="Facts Padi remembers"></div>
+      <div class="teach-row" id="teachRow" aria-label="Teach Padi starters"></div>
+      <div class="memory-actions">
+        <button class="btn-ghost" id="btnMemoryAsk" type="button"><span data-icon="chat" data-size="16"></span> Ask what he remembers</button>
+        <button class="btn-ghost danger" id="btnMemoryClear" type="button" hidden><span data-icon="trash" data-size="16"></span> Forget everything</button>
+      </div>
+    </div>
     <label class="toggle-row">
       <input type="checkbox" id="pidginToggle"> <span>Pidgin mode</span>
       <span class="hint">Padi go yarn for Pidgin</span>
@@ -225,7 +238,7 @@
 
   <footer class="footer">
     <a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees</a>
-    <p>Padi lives on this device. His care data never leaves your phone.</p>
+    <p>Padi lives on this device. His care data and everything he remembers about you never leave your phone.</p>
   </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>

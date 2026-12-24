@@ -530,6 +530,105 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     /wins/.test(document.getElementById("gamesStats").innerText) &&
     /Best:/.test(document.getElementById("gameGrid").innerText)));
 
+  // Day 5 chat brain: memory card, Pidgin teacher, riddle, follow-ups
+  await page.click('[data-panel="chat"]');
+  await sleep(250);
+  ok("memory card + teach starters + svg icons", await page.evaluate(() =>
+    !!document.querySelector("#memoryCard") &&
+    document.querySelectorAll("#teachRow .teach").length === 6 &&
+    !!document.querySelector("#memoryCard h3 svg") &&
+    !!document.querySelector("#btnMemoryAsk svg")));
+  await page.type("#chatInput", "my favourite food is jollof rice");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  ok("chat teaches favourite food, persisted", await page.evaluate(() =>
+    window.__padi.state.memory.favouriteFood === "jollof rice" &&
+    JSON.parse(localStorage.getItem("padi-v1")).memory.favouriteFood === "jollof rice"));
+  ok("memory card shows fact with forget button", await page.evaluate(() =>
+    /jollof rice/.test(document.getElementById("memoryList").innerText) &&
+    !!document.querySelector('[data-memory-key="favouriteFood"] .forget svg') &&
+    /facts/.test(document.getElementById("memoryCount").innerText)));
+  await page.type("#chatInput", "I live in Lagos");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  await page.type("#chatInput", "what do you remember about me");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  ok("recall summary in chat log", await page.evaluate(() => {
+    const msgs = document.querySelectorAll("#chatLog .msg.pet");
+    const last = msgs[msgs.length - 1].innerText;
+    return /jollof rice/.test(last) && /Lagos/.test(last);
+  }));
+  await page.evaluate(() => document.getElementById("memoryCard").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-memory-brain.png") });
+  // teach starter prefills the input
+  await page.evaluate(() => document.querySelectorAll("#teachRow .teach")[0].click());
+  ok("teach starter prefills chat input", await page.evaluate(() =>
+    document.getElementById("chatInput").value === "My favourite food is "));
+  await page.evaluate(() => { document.getElementById("chatInput").value = ""; });
+  // delete one fact from the card
+  await page.evaluate(() =>
+    document.querySelector('[data-memory-key="city"] .forget').click());
+  await sleep(300);
+  ok("forget button removes one fact", await page.evaluate(() =>
+    !window.__padi.state.memory.city &&
+    window.__padi.state.memory.favouriteFood === "jollof rice" &&
+    !document.querySelector('[data-memory-key="city"]')));
+  // Pidgin auto-detect: toggle is OFF, reply still Pidgin
+  await page.evaluate(() => {
+    window.__padi.state.pidgin = false;
+    document.getElementById("pidginToggle").checked = false;
+  });
+  await page.type("#chatInput", "wetin dey happen");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  ok("yarn pidgin, answer pidgin (toggle off)", await page.evaluate(() => {
+    const msgs = document.querySelectorAll("#chatLog .msg.pet");
+    return /dey|body/.test(msgs[msgs.length - 1].innerText) &&
+      window.__padi.state.pidgin === false;
+  }));
+  // Pidgin lesson + "another one" follow-up gives a different phrase
+  await page.type("#chatInput", "teach me pidgin");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  const lesson1 = await page.evaluate(() => {
+    const msgs = document.querySelectorAll("#chatLog .msg.pet");
+    return msgs[msgs.length - 1].innerText;
+  });
+  await page.type("#chatInput", "another one");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  const lesson2 = await page.evaluate(() => {
+    const msgs = document.querySelectorAll("#chatLog .msg.pet");
+    return msgs[msgs.length - 1].innerText;
+  });
+  ok("pidgin lesson + another one differs",
+     /Pidgin lesson/.test(lesson1) && /Pidgin lesson/.test(lesson2) &&
+     lesson1 !== lesson2, lesson1 + " || " + lesson2);
+  // two-step riddle solved through chat
+  await page.type("#chatInput", "tell me a riddle");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  const riddleKey = await page.evaluate(() =>
+    window.__padi.state.chatPending && window.__padi.state.chatPending.keys[0]);
+  ok("riddle holds pending answer", !!riddleKey, String(riddleKey));
+  await page.type("#chatInput", riddleKey);
+  await page.click("#chatForm .send");
+  await sleep(400);
+  ok("riddle guess correct + pending cleared", await page.evaluate(() => {
+    const msgs = document.querySelectorAll("#chatLog .msg.pet");
+    return /Correct/.test(msgs[msgs.length - 1].innerText) &&
+      window.__padi.state.chatPending === null;
+  }));
+  // forget everything from the card
+  await page.evaluate(() => document.getElementById("btnMemoryClear").click());
+  await sleep(300);
+  ok("forget everything clears card + state", await page.evaluate(() =>
+    Object.keys(window.__padi.state.memory).length === 1 &&
+    document.querySelectorAll("#memoryList .memory-item").length === 0 &&
+    !document.getElementById("memoryEmpty").hidden));
+
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
     parseFloat(document.getElementById("meterHunger").style.width) > 0));

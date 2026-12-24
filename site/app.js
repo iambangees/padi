@@ -9,14 +9,21 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, games: null, lastSeen: Date.now(), lastDay: "", greetedDay: ""
+    coins: 40, xp: 0, level: 1, games: null, memory: null,
+    chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
+    lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
   var state;
   try {
     state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("padi-v1") || "{}"));
     state.meters = Object.assign({}, DEFAULTS.meters, state.meters || {});
     state.games = Games.normaliseRecords(state.games);
-  } catch (e) { state = Object.assign({}, DEFAULTS); state.games = Games.normaliseRecords(null); }
+    state.memory = Brain.normaliseMemory(state.memory);
+  } catch (e) {
+    state = Object.assign({}, DEFAULTS);
+    state.games = Games.normaliseRecords(null);
+    state.memory = Brain.normaliseMemory(null);
+  }
 
   // decay over real elapsed time (cap at 48h so a holiday is not a tragedy)
   var hoursAway = Math.min((Date.now() - (state.lastSeen || Date.now())) / 3600000, 48);
@@ -226,7 +233,9 @@
 
   /* ---------- chat ---------- */
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
-    "How are you?", "Walk around", "Make a face", "Play a game", "I am bored", "Dance", "What can you do?"];
+    "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
+    "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
+    "Dance", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -235,13 +244,32 @@
   });
   function handleChat(text, silentUser) {
     if (!silentUser) addMsg(text, "me");
+    var now = new Date();
     var reply = Brain.chatReply(text, {
       petName: state.petName, userName: state.userName, pidgin: state.pidgin,
-      meters: state.meters, hour: new Date().getHours()
+      meters: state.meters, hour: now.getHours(),
+      seed: Math.floor(Math.random() * 1000000),
+      memory: state.memory, pending: state.chatPending,
+      lastIntent: state.lastChatIntent, lastAction: state.lastChatAction,
+      lastPickText: state.lastPickText, level: state.level, room: state.room,
+      timeLabel: now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      dateLabel: now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })
     });
-    if (reply.setUserName) { state.userName = reply.setUserName; $("userNameInput").value = reply.setUserName; }
+    if (reply.setUserName !== undefined) {
+      state.userName = reply.setUserName; $("userNameInput").value = reply.setUserName;
+    }
     if (reply.setPetName) { state.petName = reply.setPetName; $("petNameInput").value = reply.setPetName; }
-    if (reply.action) doAction(reply.action);
+    if (reply.setPidgin !== undefined) {
+      state.pidgin = reply.setPidgin; $("pidginToggle").checked = reply.setPidgin;
+    }
+    if (reply.remember || reply.note || reply.forget) {
+      state.memory = Brain.applyMemory(state.memory, reply);
+      renderMemoryCard();
+    }
+    if (reply.pending !== undefined) state.chatPending = reply.pending;
+    if (reply.intent) state.lastChatIntent = reply.intent;
+    if (reply.pickText) state.lastPickText = reply.pickText;
+    if (reply.action) { state.lastChatAction = reply.action; doAction(reply.action); }
     if (reply.expression) pet.setExpression(reply.expression, 4.5);
     say(reply.text);
     if (reply.game) setTimeout(function () {
@@ -251,6 +279,71 @@
     renderMeters(); save();
     return reply;
   }
+
+  /* ---------- memory card (Day 5) ---------- */
+  var TEACH = [
+    "My favourite food is ", "My favourite colour is ", "I live in ",
+    "I like ", "My birthday is ", "Remember that "
+  ];
+  TEACH.forEach(function (starter) {
+    var b = document.createElement("button");
+    b.className = "teach"; b.type = "button";
+    b.textContent = starter.trim() + "...";
+    b.addEventListener("click", function () {
+      var input = $("chatInput");
+      input.value = starter;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+    $("teachRow").appendChild(b);
+  });
+  function renderMemoryCard() {
+    var list = Brain.memoryList(state.memory);
+    var count = list.length + (state.userName ? 1 : 0);
+    $("memoryCount").textContent = count + (count === 1 ? " fact" : " facts");
+    $("memoryEmpty").hidden = count > 0;
+    $("btnMemoryClear").hidden = count === 0;
+    var wrap = $("memoryList");
+    wrap.innerHTML = "";
+    if (state.userName) {
+      var nameItem = document.createElement("span");
+      nameItem.className = "memory-item";
+      nameItem.innerHTML = Icons.icon("heart", 16) + "<b>Your name</b>";
+      nameItem.appendChild(document.createTextNode(state.userName));
+      wrap.appendChild(nameItem);
+    }
+    list.forEach(function (item) {
+      var el = document.createElement("span");
+      el.className = "memory-item";
+      el.setAttribute("data-memory-key", item.key);
+      el.innerHTML = Icons.icon(item.icon, 16) + "<b></b>";
+      el.querySelector("b").textContent = item.label;
+      el.appendChild(document.createTextNode(item.value));
+      var del = document.createElement("button");
+      del.className = "forget"; del.type = "button";
+      del.setAttribute("aria-label", "Forget " + item.label + ": " + item.value);
+      del.innerHTML = Icons.icon("x", 14);
+      del.addEventListener("click", function () {
+        state.memory = Brain.applyMemory(state.memory, { forget: item.key });
+        renderMemoryCard(); save();
+        say(state.pidgin ? "Done, I don forget am." : "Done, forgotten.", false);
+      });
+      el.appendChild(del);
+      wrap.appendChild(el);
+    });
+  }
+  $("btnMemoryAsk").addEventListener("click", function () {
+    handleChat(state.pidgin ? "Wetin you remember?" : "What do you remember?");
+  });
+  $("btnMemoryClear").addEventListener("click", function () {
+    state.memory = Brain.applyMemory(state.memory, { forget: "all" });
+    state.userName = ""; $("userNameInput").value = "";
+    renderMemoryCard(); save();
+    say(state.pidgin ? "Done. I don forget everything. Fresh start, my person."
+                     : "Done. I have forgotten everything. Fresh start.", false);
+    pet.play("wave");
+  });
+  renderMemoryCard();
   $("chatForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var v = $("chatInput").value.trim();
@@ -1130,7 +1223,7 @@
     var un = $("userNameInput").value.trim();
     if (pn) state.petName = pn.slice(0, 16);
     state.userName = un.slice(0, 24);
-    renderMeters(); save(); pet.play("wave");
+    renderMeters(); renderMemoryCard(); save(); pet.play("wave");
     say(state.pidgin ? "Correct! Na " + state.petName + " be my name" +
       (state.userName ? ", and you be " + state.userName : "") + "." :
       "Saved. I am " + state.petName + (state.userName ? ", and you are " + state.userName : "") + ".");
@@ -1147,6 +1240,9 @@
   var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
   if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
+  var callback = Brain.memoryCallback(state.memory, state.pidgin,
+    Math.floor(Math.random() * 1000000));
+  if (callback) greet += " " + callback;
   setTimeout(function () {
     say(greet, false);
     pet.play("wave");

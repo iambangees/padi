@@ -1,8 +1,8 @@
-/* padi SW v6 — network-first for page + code so upgrades land on
+/* padi SW v7 — network-first for page + code so upgrades land on
    the next load and HTML/JS can never mismatch from cache (FixAm v4
    pattern, 2026-12-21). Cache is only an offline fallback. Icons
    cache-first (they never change meaning). Cross-origin always network. */
-var CACHE = "padi-v6";
+var CACHE = "padi-v7";
 var ASSETS = ["./", "index.html", "style.css", "app.js", "brain.js", "pet3d.js", "icons.js", "voice.js", "anim.js", "face.js", "games.js", "three.min.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

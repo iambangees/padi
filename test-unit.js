@@ -399,5 +399,162 @@ ok("bored reply suggests games", /Treat Catch/.test(r.text), r.text);
 r = Brain.chatReply("what can you do", ctx);
 ok("help mentions mini-games", /mini-games/.test(r.text), r.text);
 
+// chat brain depth (Day 5): memory, Pidgin expansion, follow-ups
+ok("pidgin detection: strong phrases", Brain.detectPidgin("wetin dey happen").isPidgin &&
+   Brain.detectPidgin("how far na").isPidgin && Brain.detectPidgin("abeg dance").isPidgin);
+ok("pidgin detection: plain english stays english",
+   !Brain.detectPidgin("please dance for me").isPidgin &&
+   !Brain.detectPidgin("what is your name").isPidgin);
+r = Brain.chatReply("wetin dey happen", ctx); // toggle OFF, still Pidgin reply
+ok("yarn pidgin, answer pidgin (toggle off)", /dey|body/.test(r.text), r.text);
+r = Brain.chatReply("speak pidgin", ctx);
+ok("speak pidgin switches mode", r.setPidgin === true);
+r = Brain.chatReply("speak english", pidginCtx);
+ok("speak english switches back", r.setPidgin === false && /English/.test(r.text));
+ok("12 pidgin phrases + dictionary depth",
+   Brain.PIDGIN_PHRASES.length === 12 &&
+   Brain.PIDGIN_PHRASES.every(p => p.phrase && p.meaning && p.example) &&
+   Object.keys(Brain.PIDGIN_WORDS).length >= 20);
+r = Brain.chatReply("teach me pidgin", ctx);
+ok("pidgin lesson has phrase+meaning+example",
+   /Pidgin lesson/.test(r.text) && /Example/.test(r.text) && r.intent === "pidgin", r.text);
+r = Brain.chatReply("wetin mean sabi", ctx);
+ok("dictionary lookup sabi", /know/.test(r.text), r.text);
+r = Brain.chatReply("what does vex mean", ctx);
+ok("dictionary lookup vex", /angry/.test(r.text), r.text);
+ok("8 proverbs with meanings", Brain.PROVERBS.length === 8 &&
+   Brain.PROVERBS.every(p => p.en && p.pidgin && p.meaning));
+r = Brain.chatReply("tell me a proverb", ctx);
+ok("proverb reply explains meaning", /means/.test(r.text) && r.intent === "proverb", r.text);
+r = Brain.chatReply("tell me a proverb", pidginCtx);
+ok("pidgin proverb", /Meaning be say/.test(r.text), r.text);
+
+// memory learn / recall / forget
+let mem = Brain.normaliseMemory(null);
+function chatMem(text, extra) {
+  const reply = Brain.chatReply(text, Object.assign({}, ctx, { memory: mem }, extra || {}));
+  if (reply.remember || reply.note || reply.forget) mem = Brain.applyMemory(mem, reply);
+  return reply;
+}
+r = chatMem("my favourite food is jollof rice");
+ok("learns favourite food", mem.favouriteFood === "jollof rice" && /Saved/.test(r.text), r.text);
+r = chatMem("what is my favourite food?");
+ok("recalls favourite food", /jollof rice/.test(r.text), r.text);
+r = chatMem("my favourite food is suya");
+ok("overwrite notes the change", mem.favouriteFood === "suya" && /Updated/.test(r.text) &&
+   /jollof/.test(r.text), r.text);
+r = chatMem("I live in Lagos");
+ok("learns city title-cased", mem.city === "Lagos", JSON.stringify(mem));
+r = chatMem("where do I live");
+ok("recalls city", /Lagos/.test(r.text), r.text);
+r = chatMem("my favourite colour is teal");
+ok("learns favourite colour", mem.favouriteColour === "teal");
+r = chatMem("I like football");
+ok("learns hobby from I like", mem.hobby === "football", JSON.stringify(mem));
+r = chatMem("my birthday is 3 May");
+ok("learns birthday", mem.birthday === "3 May", JSON.stringify(mem));
+r = chatMem("when is my birthday");
+ok("recalls birthday", /3 May/.test(r.text), r.text);
+r = chatMem("remember that my exam is on Friday");
+ok("learns free note", mem.notes.length === 1 && /Friday/.test(mem.notes[0]), JSON.stringify(mem));
+r = chatMem("what do you remember about me");
+ok("memory summary lists facts", /suya/.test(r.text) && /Lagos/.test(r.text) &&
+   /Friday/.test(r.text) && !/lives in is/.test(r.text), r.text);
+ok("memoryList labels+icons for UI", (() => {
+  const list = Brain.memoryList(mem);
+  return list.length === 6 && list.every(i => i.key && i.label && i.icon && i.value);
+})());
+r = chatMem("forget my favourite food");
+ok("forgets one slot", !mem.favouriteFood && mem.city === "Lagos");
+r = chatMem("what is my favourite food");
+ok("forgotten slot asks to be taught", /not told me/.test(r.text), r.text);
+mem = Brain.applyMemory(mem, { forget: "note:0" });
+ok("forget single note by index", mem.notes.length === 0);
+r = chatMem("forget everything");
+ok("forget everything clears", Object.keys(mem).length === 1 && mem.notes.length === 0);
+r = chatMem("what do you remember");
+ok("empty memory invites teaching", /not learned|never learn/.test(r.text), r.text);
+ok("normaliseMemory junk-safe + caps notes", (() => {
+  const m = Brain.normaliseMemory({ favouriteFood: 42, notes: "x",
+    hobby: "a".repeat(200) });
+  const many = Brain.normaliseMemory({ notes: Array.from({length: 20}, (_, i) => "note " + i) });
+  return m.notes.length === 0 && m.hobby.length <= 48 && many.notes.length === 8 &&
+    Brain.normaliseMemory(null).notes.length === 0;
+})());
+ok("applyMemory does not mutate input", (() => {
+  const before = { favouriteFood: "suya", notes: [] };
+  const after = Brain.applyMemory(before, { forget: "favouriteFood" });
+  return before.favouriteFood === "suya" && !after.favouriteFood;
+})());
+ok("memoryCallback uses a fact, empty when none",
+   /suya/.test(Brain.memoryCallback({ favouriteFood: "suya", notes: [] }, false, 0)) &&
+   Brain.memoryCallback(null, false, 0) === "");
+r = Brain.chatReply("my favourite game is Treat Catch", ctx);
+ok("learns favourite game", r.remember && r.remember.value === "Treat Catch");
+r = Brain.chatReply("na Abuja i dey live", ctx);
+ok("pidgin city phrasing", r.remember && r.remember.key === "city" &&
+   r.remember.value === "Abuja", JSON.stringify(r));
+r = Brain.chatReply("wetin be my name", Object.assign({}, ctx, { userName: "Bangees" }));
+ok("pidgin name recall", /Bangees/.test(r.text), r.text);
+
+// riddles + quiz are two-step now
+r = Brain.chatReply("tell me a riddle", ctx);
+ok("riddle asks, holds pending answer", !!r.pending && r.pending.type === "riddle" &&
+   !new RegExp(r.pending.a.replace(".", "")).test(r.text), r.text);
+let riddlePending = r.pending;
+r = Brain.chatReply("hint", Object.assign({}, ctx, { pending: riddlePending }));
+ok("riddle hint keeps pending", /Hint/.test(r.text) && !!r.pending, r.text);
+r = Brain.chatReply(riddlePending.keys[0], Object.assign({}, ctx, { pending: riddlePending }));
+ok("riddle correct guess celebrates + clears", /Correct/.test(r.text) && r.pending === null, r.text);
+r = Brain.chatReply("tell me a riddle", ctx);
+riddlePending = r.pending;
+r = Brain.chatReply("banana", Object.assign({}, ctx, { pending: riddlePending }));
+ok("riddle wrong guess retries once", /Not that one/.test(r.text) && r.pending.tries === 1, r.text);
+r = Brain.chatReply("i don't know", Object.assign({}, ctx, { pending: r.pending }));
+ok("riddle give-up reveals answer", r.pending === null && r.text.length > 10, r.text);
+r = Brain.chatReply("quiz me", ctx);
+ok("pidgin quiz asks with pending", r.pending && r.pending.type === "quiz" &&
+   /quiz/i.test(r.text), r.text);
+const quizPending = r.pending;
+r = Brain.chatReply(quizPending.meaning, Object.assign({}, ctx, { pending: quizPending }));
+ok("quiz correct answer", /Correct/.test(r.text) && r.pending === null, r.text);
+
+// follow-ups + no-repeat picks
+r = Brain.chatReply("tell me a joke", ctx);
+const firstJoke = r.text;
+r = Brain.chatReply("another one", Object.assign({}, ctx,
+  { lastIntent: "joke", lastPickText: firstJoke }));
+ok("another one = new joke, never same twice",
+   r.intent === "joke" && r.text !== firstJoke, r.text);
+r = Brain.chatReply("another one", Object.assign({}, ctx, { lastIntent: "proverb", lastPickText: Brain.PROVERBS[1].en }));
+ok("another one follows proverb context", r.intent === "proverb", r.text);
+r = Brain.chatReply("do it again", Object.assign({}, ctx, { lastAction: "backflip" }));
+ok("do it again repeats last trick", r.action === "backflip");
+r = Brain.chatReply("yes", ctx);
+ok("yes small talk", r.intent === "yes" && r.action === "jump");
+r = Brain.chatReply("and you?", ctx);
+ok("and you answers with mood", /whole world/.test(r.text), r.text);
+
+// wider intents
+r = Brain.chatReply("I am hungry", Object.assign({}, ctx,
+  { memory: { favouriteFood: "suya", notes: [] } }));
+ok("user hungry uses remembered favourite", /suya/.test(r.text), r.text);
+r = Brain.chatReply("NEPA don take light", ctx);
+ok("nepa reply in pidgin", /NEPA|light/.test(r.text) && /wahala|shine/.test(r.text), r.text);
+r = Brain.chatReply("are you real", ctx);
+ok("honest identity answer", /3D cat/.test(r.text) && /phone/.test(r.text), r.text);
+r = Brain.chatReply("how old are you", Object.assign({}, ctx, { level: 4 }));
+ok("age answers with level", /level 4/.test(r.text), r.text);
+r = Brain.chatReply("what is your favourite food", ctx);
+ok("padi favourite food", /fish/.test(r.text), r.text);
+r = Brain.chatReply("you too sabi", ctx);
+ok("compliment shy reply", r.expression === "shy", r.text);
+r = Brain.chatReply("what can you do", ctx);
+ok("help mentions memory + pidgin teacher",
+   /remember you/.test(r.text) && /teach you Pidgin/.test(r.text), r.text);
+r = Brain.chatReply("i am bored", Object.assign({}, ctx,
+  { memory: { favouriteGame: "Memory Match", notes: [] } }));
+ok("bored suggests remembered favourite game", /Memory Match/.test(r.text), r.text);
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
