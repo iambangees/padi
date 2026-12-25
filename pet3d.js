@@ -53,7 +53,10 @@
     living: { bg: 0x2b3a67, wall: 0x46589c, floor: 0x8a6a4f, rug: 0xe2607a, fog: 0x2b3a67 },
     bedroom:{ bg: 0x3b2d5c, wall: 0x5b4a8a, floor: 0x7a5c48, rug: 0x7fd8be, fog: 0x3b2d5c },
     garden: { bg: 0x7ec8e8, wall: 0x7ec8e8, floor: 0x57a85e, rug: 0x77c47e, fog: 0x7ec8e8 },
-    night:  { bg: 0x10162e, wall: 0x1d2748, floor: 0x4a3f55, rug: 0x35507a, fog: 0x10162e }
+    night:  { bg: 0x10162e, wall: 0x1d2748, floor: 0x4a3f55, rug: 0x35507a, fog: 0x10162e },
+    beach:  { bg: 0x8fd8f2, wall: 0x8fd8f2, floor: 0xf2d492, rug: 0x5ec8d8, fog: 0x8fd8f2 },
+    snow:   { bg: 0xcfe4f5, wall: 0xcfe4f5, floor: 0xf4f8fc, rug: 0xbcd9ee, fog: 0xcfe4f5 },
+    space:  { bg: 0x070b1e, wall: 0x0d1330, floor: 0x3d4460, rug: 0x5a4a8a, fog: 0x070b1e }
   };
 
   function textSprite(text, color, size) {
@@ -253,7 +256,7 @@
     lamp.add(mesh(new T.CylinderGeometry(0.07, 0.07, 2.6, 10), mat(0x333a4a), 0, 1.3, 0));
     var shade = mesh(new T.CylinderGeometry(0.42, 0.62, 0.8, 20, 1, true),
       mat(0xffd9a0, { emissive: 0xffb45e, emissiveIntensity: 0.55, side: T.DoubleSide }), 0, 2.9, 0);
-    lamp.add(shade); room.add(lamp);
+    lamp.add(shade); room.add(lamp); this.lamp = lamp;
 
     var plant = new T.Group(); plant.position.set(4.4, 0, -1.4);
     plant.add(mesh(new T.CylinderGeometry(0.42, 0.32, 0.7, 14), mat(0xc96f4a), 0, 0.35, 0));
@@ -261,7 +264,7 @@
       var leaf = sphere(0.34, mat(0x3fae6a), Math.sin(i * 2.4) * 0.4, 1 + (i % 3) * 0.35, Math.cos(i * 2.4) * 0.4, 0.55, 1.25, 0.55);
       leaf.rotation.z = Math.sin(i * 2.4) * 0.6; plant.add(leaf);
     }
-    room.add(plant);
+    room.add(plant); this.plant = plant;
 
     // garden extras + night stars (toggled by room)
     var garden = new T.Group();
@@ -284,6 +287,65 @@
     starGeo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
     this.stars = new T.Points(starGeo, new T.PointsMaterial({ color: 0xffffff, size: 0.07, transparent: true, opacity: 0.9 }));
     this.stars.visible = false; room.add(this.stars);
+
+    /* Day 6 shop rooms: beach, snow day, space. */
+    var beach = new T.Group();
+    var sea = mesh(new T.PlaneGeometry(22, 3.4), mat(0x2fa8c8, { roughness: 0.35 }), 0, 1.7, -4.55);
+    sea.castShadow = false; beach.add(sea);
+    var umb = new T.Group(); umb.position.set(3.4, 0, -2.6); umb.rotation.z = 0.16;
+    umb.add(mesh(new T.CylinderGeometry(0.05, 0.05, 3.2, 8), mat(0xffffff), 0, 1.6, 0));
+    var canopy = mesh(new T.ConeGeometry(1.9, 0.75, 10), mat(0xe2607a), 0, 3.35, 0);
+    umb.add(canopy);
+    var canopy2 = mesh(new T.ConeGeometry(1.25, 0.6, 10), mat(0xffffff), 0, 3.5, 0);
+    umb.add(canopy2);
+    beach.add(umb);
+    var ball = sphere(0.55, mat(0xffd166), -3.6, 0.55, -1.6);
+    beach.add(ball);
+    beach.add(sphere(0.56, mat(0xe2607a), -3.6, 0.55, -1.6, 0.45, 1, 1));
+    var bucket = mesh(new T.CylinderGeometry(0.42, 0.3, 0.6, 14, 1, true),
+      mat(0x3a9bd5, { side: T.DoubleSide }), -2.7, 0.3, -0.9);
+    beach.add(bucket);
+    beach.visible = false; room.add(beach); this.beach = beach;
+
+    var snow = new T.Group();
+    var man = new T.Group(); man.position.set(3.6, 0, -2.7);
+    man.add(sphere(0.85, mat(0xffffff), 0, 0.8, 0, 1, 0.9, 1));
+    man.add(sphere(0.58, mat(0xffffff), 0, 1.95, 0));
+    man.add(sphere(0.42, mat(0xffffff), 0, 2.85, 0));
+    var carrot = mesh(new T.ConeGeometry(0.11, 0.55, 8), mat(0xe67e22), 0, 2.82, 0.55);
+    carrot.rotation.x = Math.PI / 2; man.add(carrot);
+    man.add(sphere(0.06, mat(0x2b2430), -0.15, 3, 0.38));
+    man.add(sphere(0.06, mat(0x2b2430), 0.15, 3, 0.38));
+    var manScarf = mesh(new T.TorusGeometry(0.4, 0.13, 10, 24), mat(0xe2607a), 0, 2.45, 0);
+    manScarf.rotation.x = Math.PI / 2; man.add(manScarf);
+    snow.add(man);
+    [-4.4, -3.4].forEach(function (px, i) {
+      var pine = new T.Group(); pine.position.set(px, 0, -3.1 + i * 0.5);
+      pine.add(mesh(new T.CylinderGeometry(0.16, 0.24, 1, 8), mat(0x8a5a3b), 0, 0.5, 0));
+      pine.add(mesh(new T.ConeGeometry(1.05, 1.9, 12), mat(0x2e7d5b), 0, 1.8, 0));
+      pine.add(mesh(new T.ConeGeometry(0.78, 1.5, 12), mat(0x35936a), 0, 2.9, 0));
+      pine.add(mesh(new T.ConeGeometry(0.5, 1.1, 12), mat(0xffffff), 0, 3.9, 0));
+      snow.add(pine);
+    });
+    snow.visible = false; room.add(snow); this.snow = snow;
+
+    var space = new T.Group();
+    var planet = sphere(1.5, mat(0x8f6fd8, { roughness: 0.6 }), -3.5, 5.2, -4.3);
+    planet.castShadow = false; space.add(planet);
+    var ring = mesh(new T.TorusGeometry(2.15, 0.16, 8, 40),
+      mat(0xffd166, { roughness: 0.4 }), -3.5, 5.2, -4.3);
+    ring.rotation.x = Math.PI / 2.4; ring.castShadow = false; space.add(ring);
+    space.add(sphere(0.5, mat(0xbcd6ff), 4.6, 5.8, -4.3));
+    var rocket = new T.Group(); rocket.position.set(3.35, 0, -2.9); rocket.rotation.z = -0.12;
+    rocket.add(mesh(new T.CylinderGeometry(0.55, 0.65, 2.2, 16), mat(0xf2f5f9), 0, 1.5, 0));
+    rocket.add(mesh(new T.ConeGeometry(0.55, 1, 16), mat(0xe2607a), 0, 3.1, 0));
+    rocket.add(sphere(0.26, mat(0x9fd8ef, { roughness: 0.15 }), 0, 2, 0.52, 1, 1, 0.5));
+    [-1, 1].forEach(function (side) {
+      var fin = mesh(new T.BoxGeometry(0.12, 0.9, 0.55), mat(0xe2607a), 0.68 * side, 0.75, 0);
+      fin.rotation.z = 0.35 * side; rocket.add(fin);
+    });
+    space.add(rocket);
+    space.visible = false; room.add(space); this.space = space;
 
     this.scene.add(room);
   };
@@ -510,49 +572,243 @@
     this.scene.add(root);
   };
 
+  /* Day 6 shop wardrobe: combinable slots (hat / eyes / neck / body).
+     Tintable pieces register their materials so one colour choice
+     recolours everything worn (shade < 1 = darker companion tone). */
   PadiPet.prototype._buildOutfits = function (head, body) {
     this.outfits = {};
-    // cap
+    this.tintMats = [];
+    var self = this;
+    function tintMat(shade, opts) {
+      var m = mat(0xe2607a, opts || {});
+      self.tintMats.push({ mat: m, shade: shade == null ? 1 : shade });
+      return m;
+    }
+    var gold = mat(0xffc93c, { metalness: 0.85, roughness: 0.25 });
+    var dark = mat(0x2b2430, { roughness: 0.3 });
+    function add(name, group, parent) {
+      group.visible = false; (parent || head).add(group); self.outfits[name] = group;
+      return group;
+    }
+
+    /* ---- hats ---- */
     var cap = new T.Group();
-    var dome = mesh(new T.SphereGeometry(0.98, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(0xe2607a), 0, 0.34, -0.05);
+    var dome = mesh(new T.SphereGeometry(0.98, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), tintMat(1), 0, 0.34, -0.05);
     dome.scale.set(1, 0.85, 0.95); cap.add(dome);
-    var brim = mesh(new T.CylinderGeometry(0.62, 0.68, 0.08, 20), mat(0xc94a63), 0, 0.52, 0.95);
+    var brim = mesh(new T.CylinderGeometry(0.62, 0.68, 0.08, 20), tintMat(0.78), 0, 0.52, 0.95);
     brim.scale.set(1.15, 1, 0.9); cap.add(brim);
     cap.add(sphere(0.13, mat(0xffd166), 0, 1.14, -0.05));
-    cap.visible = false; head.add(cap); this.outfits.cap = cap;
-    // glasses
+    add("cap", cap);
+
+    var bow = new T.Group(); bow.position.set(0.78, 1.05, 0.45);
+    [-1, 1].forEach(function (side) {
+      var wing = sphere(0.26, tintMat(1), 0.24 * side, 0, 0, 1.25, 0.75, 0.45);
+      wing.rotation.z = 0.4 * side; bow.add(wing);
+    });
+    bow.add(sphere(0.14, tintMat(0.78), 0, 0, 0.08));
+    add("bow", bow);
+
+    var flower = new T.Group(); flower.position.set(-0.85, 0.92, 0.42);
+    flower.rotation.set(-0.3, -0.5, 0.2);
+    for (var fp = 0; fp < 5; fp++) {
+      var a = fp / 5 * Math.PI * 2;
+      flower.add(sphere(0.17, tintMat(1), Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0, 1, 1, 0.45));
+    }
+    flower.add(sphere(0.15, mat(0xffd166), 0, 0, 0.07, 1, 1, 0.6));
+    add("flower", flower);
+
+    var beanie = new T.Group();
+    var knit = mesh(new T.SphereGeometry(1.02, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), tintMat(1), 0, 0.3, -0.04);
+    knit.scale.set(1, 0.92, 0.96); beanie.add(knit);
+    var band = mesh(new T.CylinderGeometry(1.04, 1.06, 0.34, 24, 1, true),
+      tintMat(0.78, { side: T.DoubleSide }), 0, 0.48, -0.02);
+    band.scale.set(1, 1, 0.94); beanie.add(band);
+    beanie.add(sphere(0.24, mat(0xffffff), 0, 1.32, -0.04));
+    add("beanie", beanie);
+
+    var party = new T.Group(); party.position.set(0.25, 0.95, 0); party.rotation.z = -0.14;
+    party.add(mesh(new T.ConeGeometry(0.62, 1.35, 20), mat(0x8f6fd8), 0, 0.6, 0));
+    [0.18, 0.55, 0.9].forEach(function (hy, i) {
+      var stripe = mesh(new T.TorusGeometry(0.55 - i * 0.17, 0.07, 8, 24),
+        mat(i % 2 ? 0xffd166 : 0x5ec8d8), 0, hy, 0);
+      stripe.rotation.x = Math.PI / 2; party.add(stripe);
+    });
+    party.add(sphere(0.19, mat(0xffd166), 0, 1.36, 0));
+    add("party", party);
+
+    var phones = new T.Group();
+    var headBand = mesh(new T.TorusGeometry(1.08, 0.09, 10, 32, Math.PI), tintMat(0.85), 0, 0.18, 0);
+    headBand.rotation.z = 0; phones.add(headBand);
+    [-1, 1].forEach(function (side) {
+      var cup = mesh(new T.CylinderGeometry(0.42, 0.42, 0.3, 20), tintMat(1), 1.08 * side, 0.12, 0);
+      cup.rotation.z = Math.PI / 2; phones.add(cup);
+      var pad = mesh(new T.CylinderGeometry(0.3, 0.3, 0.34, 20), dark, 1.08 * side, 0.12, 0);
+      pad.rotation.z = Math.PI / 2; phones.add(pad);
+    });
+    add("headphones", phones);
+
+    var wizard = new T.Group(); wizard.position.set(0, 0.72, -0.05); wizard.rotation.z = 0.07;
+    var wBrim = mesh(new T.CylinderGeometry(1.25, 1.32, 0.1, 26), mat(0x4a3a8a), 0, 0, 0);
+    wBrim.scale.set(1, 1, 0.94); wizard.add(wBrim);
+    var wCone = mesh(new T.ConeGeometry(0.82, 1.9, 22), mat(0x5b4a9e), 0, 0.95, 0);
+    wCone.rotation.z = -0.1; wizard.add(wCone);
+    var wTip = mesh(new T.ConeGeometry(0.3, 0.7, 14), mat(0x5b4a9e), 0.32, 1.95, 0);
+    wTip.rotation.z = -0.85; wizard.add(wTip);
+    [[-0.3, 0.7, 0.62], [0.28, 1.15, 0.45], [-0.12, 1.45, 0.3]].forEach(function (pos) {
+      var st = starMesh(0.3, 0xffd166); st.position.set(pos[0], pos[1], pos[2]); wizard.add(st);
+    });
+    add("wizard", wizard);
+
+    var crown = new T.Group(); crown.position.set(0, 1.02, 0); crown.rotation.z = 0.06;
+    crown.add(mesh(new T.CylinderGeometry(0.72, 0.78, 0.42, 20, 1, true),
+      mat(0xffc93c, { metalness: 0.85, roughness: 0.25, side: T.DoubleSide }), 0, 0, 0));
+    for (var cp = 0; cp < 6; cp++) {
+      var ca = cp / 6 * Math.PI * 2;
+      var point = mesh(new T.ConeGeometry(0.17, 0.48, 8), gold,
+        Math.cos(ca) * 0.7, 0.42, Math.sin(ca) * 0.7);
+      crown.add(point);
+      crown.add(sphere(0.09, gold, Math.cos(ca) * 0.7, 0.7, Math.sin(ca) * 0.7));
+    }
+    [[0, 0.78, 0xe2607a], [-0.55, 0.55, 0x3a9bd5], [0.55, 0.55, 0x2fbf9a]].forEach(function (g) {
+      crown.add(sphere(0.13, mat(g[2], { roughness: 0.2 }), g[0], 0, g[1], 1, 1.25, 0.5));
+    });
+    add("crown", crown);
+
+    var halo = new T.Group(); halo.position.set(0, 1.62, 0);
+    var haloRing = mesh(new T.TorusGeometry(0.55, 0.07, 10, 36),
+      mat(0xffe27a, { emissive: 0xffc93c, emissiveIntensity: 0.9, metalness: 0.6, roughness: 0.3 }), 0, 0, 0);
+    haloRing.rotation.x = Math.PI / 2 - 0.22; haloRing.castShadow = false;
+    halo.add(haloRing);
+    add("halo", halo);
+
+    /* ---- eyes ---- */
     var glasses = new T.Group();
     [-1, 1].forEach(function (side) {
-      var ring = mesh(new T.TorusGeometry(0.34, 0.05, 10, 28), mat(0x2b2430, { roughness: 0.3 }), 0.42 * side, 0.18, 1.08);
-      glasses.add(ring);
+      glasses.add(mesh(new T.TorusGeometry(0.34, 0.05, 10, 28), dark, 0.42 * side, 0.18, 1.08));
       var lens = mesh(new T.CircleGeometry(0.32, 24),
         mat(0x9fd8ef, { transparent: true, opacity: 0.28, roughness: 0.1 }), 0.42 * side, 0.18, 1.07);
       lens.castShadow = false; glasses.add(lens);
     });
-    glasses.add(mesh(new T.BoxGeometry(0.24, 0.06, 0.06), mat(0x2b2430), 0, 0.26, 1.08));
-    glasses.visible = false; head.add(glasses); this.outfits.glasses = glasses;
-    // gold chain
-    var chain = new T.Group();
-    var loop = mesh(new T.TorusGeometry(0.72, 0.07, 10, 36),
-      mat(0xffc93c, { metalness: 0.85, roughness: 0.25 }), 0, 2.05, 0.28);
-    loop.rotation.x = 1.15; chain.add(loop);
-    chain.add(sphere(0.19, mat(0xffc93c, { metalness: 0.85, roughness: 0.2 }), 0, 1.52, 0.92, 1, 1.15, 0.45));
-    chain.visible = false; body.add(chain); this.outfits.chain = chain;
-    // scarf
-    var scarf = new T.Group();
-    var wrap = mesh(new T.TorusGeometry(0.78, 0.24, 12, 30), mat(0x3a9bd5), 0, 2.12, 0.05);
-    wrap.rotation.x = Math.PI / 2 - 0.25; scarf.add(wrap);
-    var tailScarf = mesh(new T.BoxGeometry(0.42, 1.05, 0.14), mat(0x2f83b8), 0.62, 1.55, 0.72);
-    tailScarf.rotation.z = 0.14; scarf.add(tailScarf);
-    scarf.visible = false; body.add(scarf); this.outfits.scarf = scarf;
-    // bow
-    var bow = new T.Group(); bow.position.set(0.78, 1.05, 0.45);
+    glasses.add(mesh(new T.BoxGeometry(0.24, 0.06, 0.06), dark, 0, 0.26, 1.08));
+    add("glasses", glasses);
+
+    var shades = new T.Group();
     [-1, 1].forEach(function (side) {
-      var wing = sphere(0.26, mat(0xe2607a), 0.24 * side, 0, 0, 1.25, 0.75, 0.45);
-      wing.rotation.z = 0.4 * side; bow.add(wing);
+      var lensS = sphere(0.36, mat(0x1c2233, { roughness: 0.15, metalness: 0.4 }),
+        0.44 * side, 0.18, 1.02, 1.1, 0.95, 0.42);
+      shades.add(lensS);
+      var armS = mesh(new T.BoxGeometry(0.07, 0.07, 0.95), dark, 0.86 * side, 0.34, 0.55);
+      shades.add(armS);
     });
-    bow.add(sphere(0.14, mat(0xc94a63), 0, 0, 0.08));
-    bow.visible = false; head.add(bow); this.outfits.bow = bow;
+    shades.add(mesh(new T.BoxGeometry(0.3, 0.08, 0.08), dark, 0, 0.32, 1.1));
+    add("sunglasses", shades);
+
+    var starShades = new T.Group();
+    [-1, 1].forEach(function (side) {
+      var star = starMesh(0.95, 0xffc93c);
+      star.position.set(0.44 * side, 0.2, 1.1); starShades.add(star);
+      var dot = sphere(0.11, dark, 0.44 * side, 0.2, 1.16, 1, 1, 0.5);
+      starShades.add(dot);
+    });
+    starShades.add(mesh(new T.BoxGeometry(0.26, 0.07, 0.07), gold, 0, 0.3, 1.1));
+    add("starshades", starShades);
+
+    var mask = new T.Group();
+    var maskBand = sphere(1.13, tintMat(1), 0, 0.2, 0.06, 1, 0.42, 0.94);
+    mask.add(maskBand);
+    [-1, 1].forEach(function (side) {
+      var hole = sphere(0.3, mat(0xffffff, { roughness: 0.35 }), 0.42 * side, 0.2, 1.0, 0.95, 1.1, 0.4);
+      mask.add(hole);
+      mask.add(sphere(0.13, dark, 0.42 * side, 0.2, 1.12, 0.85, 1.25, 0.4));
+    });
+    add("mask", mask);
+
+    /* ---- neck (on body) ---- */
+    var chain = new T.Group();
+    var loop = mesh(new T.TorusGeometry(0.72, 0.07, 10, 36), gold, 0, 2.05, 0.28);
+    loop.rotation.x = 1.15; chain.add(loop);
+    chain.add(sphere(0.19, gold, 0, 1.52, 0.92, 1, 1.15, 0.45));
+    add("chain", chain, body);
+
+    var scarf = new T.Group();
+    var wrap = mesh(new T.TorusGeometry(0.78, 0.24, 12, 30), tintMat(1), 0, 2.12, 0.05);
+    wrap.rotation.x = Math.PI / 2 - 0.25; scarf.add(wrap);
+    var tailScarf = mesh(new T.BoxGeometry(0.42, 1.05, 0.14), tintMat(0.82), 0.62, 1.55, 0.72);
+    tailScarf.rotation.z = 0.14; scarf.add(tailScarf);
+    add("scarf", scarf, body);
+
+    var collar = new T.Group();
+    var collarBand = mesh(new T.TorusGeometry(0.76, 0.13, 12, 32), tintMat(1), 0, 2.18, 0.1);
+    collarBand.rotation.x = Math.PI / 2 - 0.3; collar.add(collarBand);
+    collar.add(sphere(0.21, gold, 0, 1.82, 0.85));
+    collar.add(mesh(new T.BoxGeometry(0.3, 0.05, 0.05), dark, 0, 1.74, 1.02));
+    add("collar", collar, body);
+
+    var bowtie = new T.Group(); bowtie.position.set(0, 2.02, 0.88);
+    [-1, 1].forEach(function (side) {
+      var wingB = sphere(0.27, tintMat(1), 0.3 * side, 0, 0, 1.3, 0.8, 0.45);
+      wingB.rotation.z = 0.35 * side; bowtie.add(wingB);
+    });
+    bowtie.add(sphere(0.15, tintMat(0.78), 0, 0, 0.06));
+    add("bowtie", bowtie, body);
+
+    var medal = new T.Group();
+    [-1, 1].forEach(function (side) {
+      var ribbon = mesh(new T.BoxGeometry(0.3, 1.05, 0.06),
+        mat(side < 0 ? 0xe2607a : 0x3a9bd5), 0.3 * side, 1.95, 0.72);
+      ribbon.rotation.z = -0.42 * side; medal.add(ribbon);
+    });
+    var disc = mesh(new T.CylinderGeometry(0.42, 0.42, 0.1, 26), gold, 0, 1.38, 0.95);
+    disc.rotation.x = Math.PI / 2 - 0.18; medal.add(disc);
+    var mStar = starMesh(0.55, 0xffe27a); mStar.position.set(0, 1.38, 1.02); medal.add(mStar);
+    add("medal", medal, body);
+
+    /* ---- body ---- */
+    var hoodie = new T.Group();
+    var vest = sphere(1.08, tintMat(1), 0, 1.28, -0.06, 0.97, 1.02, 0.9);
+    hoodie.add(vest);
+    var pocket = mesh(new T.BoxGeometry(0.85, 0.42, 0.16), tintMat(0.82), 0, 0.82, 0.86);
+    pocket.rotation.x = 0.15; hoodie.add(pocket);
+    var hood = mesh(new T.TorusGeometry(0.62, 0.2, 12, 26, Math.PI), tintMat(0.9), 0, 2.28, -0.3);
+    hood.rotation.set(0.5, 0, 0); hoodie.add(hood);
+    [-1, 1].forEach(function (side) {
+      var string = mesh(new T.CylinderGeometry(0.035, 0.035, 0.5, 6), mat(0xffffff),
+        0.22 * side, 1.95, 0.88);
+      string.rotation.z = 0.12 * side; hoodie.add(string);
+    });
+    add("hoodie", hoodie, body);
+
+    var backpack = new T.Group(); backpack.position.set(0, 1.5, -0.98);
+    var packBody = sphere(0.72, tintMat(1), 0, 0, 0, 0.95, 1.15, 0.62);
+    backpack.add(packBody);
+    backpack.add(sphere(0.42, tintMat(0.8), 0, -0.32, -0.42, 1, 0.85, 0.5));
+    var flap = sphere(0.6, tintMat(0.88), 0, 0.52, -0.1, 1, 0.55, 0.7);
+    backpack.add(flap);
+    backpack.add(sphere(0.16, mat(0xffd166), 0, 0.18, -0.52, 1, 1, 0.5));
+    add("backpack", backpack, body);
+
+    var cape = new T.Group();
+    var capeCloth = mesh(new T.CylinderGeometry(0.85, 1.55, 2.5, 22, 1, true,
+      Math.PI - Math.PI * 0.58, Math.PI * 1.16),
+      tintMat(1, { side: T.DoubleSide }), 0, 1.25, -0.12);
+    cape.add(capeCloth);
+    [-1, 1].forEach(function (side) {
+      cape.add(sphere(0.14, gold, 0.62 * side, 2.2, 0.62));
+    });
+    add("cape", cape, body);
+
+    var wings = new T.Group(); wings.position.set(0, 2.15, -0.72); wings.scale.set(1.3, 1.3, 1);
+    [-1, 1].forEach(function (side) {
+      var wingG = new T.Group(); wingG.rotation.z = 0.5 * side; wingG.rotation.y = -0.45 * side;
+      [[0.85, 0.35, 0.62], [0.7, 0.05, 0.5], [0.52, -0.28, 0.4]].forEach(function (f, i) {
+        var feather = sphere(f[2], mat(i % 2 ? 0xe8f2ff : 0xffffff, { roughness: 0.6 }),
+          f[0] * side, f[1], -0.05 * i, 1.5, 0.55, 0.22);
+        feather.rotation.z = (0.35 - i * 0.3) * side;
+        wingG.add(feather);
+      });
+      wings.add(wingG);
+    });
+    add("wings", wings, body);
   };
 
   PadiPet.prototype._buildProps = function () {
@@ -646,10 +902,46 @@
     this.headStripes.visible = !!pattern;
     this.furName = name;
   };
-  PadiPet.prototype.setOutfit = function (name) {
+  var OUTFIT_SLOTS = {
+    cap: "hat", bow: "hat", flower: "hat", beanie: "hat", party: "hat",
+    headphones: "hat", wizard: "hat", crown: "hat", halo: "hat",
+    glasses: "eyes", sunglasses: "eyes", starshades: "eyes", mask: "eyes",
+    chain: "neck", scarf: "neck", collar: "neck", bowtie: "neck", medal: "neck",
+    hoodie: "body", backpack: "body", cape: "body", wings: "body"
+  };
+  /* Day 6: wear one piece per slot, all at once. */
+  PadiPet.prototype.setEquipped = function (equipped) {
+    equipped = equipped || {};
+    this.equipped = { hat: null, eyes: null, neck: null, body: null };
     var self = this;
-    Object.keys(this.outfits).forEach(function (k) { self.outfits[k].visible = k === name; });
-    this.outfitName = name;
+    Object.keys(this.outfits).forEach(function (k) { self.outfits[k].visible = false; });
+    Object.keys(this.equipped).forEach(function (slot) {
+      var id = equipped[slot];
+      if (id && self.outfits[id] && OUTFIT_SLOTS[id] === slot) {
+        self.outfits[id].visible = true;
+        self.equipped[slot] = id;
+      }
+    });
+    this.outfitName = this.equipped.hat || this.equipped.eyes ||
+      this.equipped.neck || this.equipped.body || "none";
+    return this.equipped;
+  };
+  PadiPet.prototype.wearing = function () {
+    return Object.assign({}, this.equipped || {});
+  };
+  /* Legacy single-outfit call: wears that piece in its slot. */
+  PadiPet.prototype.setOutfit = function (name) {
+    var next = Object.assign({}, this.equipped || {});
+    if (!name || name === "none") next = {};
+    else if (OUTFIT_SLOTS[name]) next[OUTFIT_SLOTS[name]] = name;
+    return this.setEquipped(next);
+  };
+  PadiPet.prototype.setTint = function (hex) {
+    var base = new T.Color(hex || "#e2607a");
+    (this.tintMats || []).forEach(function (entry) {
+      entry.mat.color.copy(base).multiplyScalar(entry.shade);
+    });
+    this.tintHex = hex;
   };
   PadiPet.prototype.setRoom = function (name) {
     var r = ROOMS[name] || ROOMS.living;
@@ -658,14 +950,20 @@
     this.wallMat.color.setHex(r.wall);
     this.floorMat.color.setHex(r.floor);
     this.rugMat.color.setHex(r.rug);
+    var outdoor = name === "garden" || name === "beach" || name === "snow";
     this.garden.visible = name === "garden";
-    this.wall.visible = name !== "garden";
-    this.stars.visible = name === "night";
-    this.sofa.visible = name !== "garden";
-    this.windowGroup.visible = name !== "garden";
+    if (this.beach) this.beach.visible = name === "beach";
+    if (this.snow) this.snow.visible = name === "snow";
+    if (this.space) this.space.visible = name === "space";
+    this.wall.visible = !outdoor;
+    this.stars.visible = name === "night" || name === "space";
+    this.sofa.visible = !outdoor && name !== "space";
+    if (this.lamp) this.lamp.visible = !outdoor && name !== "space";
+    if (this.plant) this.plant.visible = name !== "beach" && name !== "snow" && name !== "space";
+    this.windowGroup.visible = !outdoor && name !== "space";
     this.skyDisc.material.color.setHex(name === "night" ? 0xf4f0d8 : 0xffd94d);
     this.skyDisc.material.emissive.setHex(name === "night" ? 0xbfc8e8 : 0xffc21f);
-    this.sun.intensity = name === "night" ? 0.4 : 0.82;
+    this.sun.intensity = name === "night" ? 0.4 : name === "space" ? 0.55 : 0.82;
     this.roomName = name;
   };
   /* Day 3: facial expressions. A transient expression (seconds > 0)
