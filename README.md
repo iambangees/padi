@@ -3,6 +3,8 @@
 A personal phone pet: a real 3D character built entirely in code (Three.js,
 vendored locally — no external models, works offline after first load).
 
+Live: https://iambangees.github.io/padi/
+
 ## What he does
 - **Talk**: record your voice, he repeats it back in 10 voices (Chipmunk,
   Baby Padi, Deep, Giant, Robot, Alien, Echo Hall, Cave, Old Phone, Normal)
@@ -66,19 +68,21 @@ vendored locally — no external models, works offline after first load).
 - Chat brain is rule-based personality, not a cloud AI. It never sends your
   words anywhere.
 
-## Tests
-- `node test-unit.js` — 192 tests (command parser, chat/Pidgin/memory, meters, XP, voice + animation + face + games engines)
-- `node test-browser.js` — 73 tests (real 3D render pixel check, animations,
-  chat, feeding, customise, poke, voice cards + amplitude lip-sync, walking /
-  squash springs / movement modes / floor tap, face picker + blended
-  expressions / wink / chat faces / mood baseline, mini-games hub + all three
-  games played to completion with rewards/records, memory card
-  teach/recall/forget + Pidgin auto-detect/lesson + two-step riddle,
-  zero emoji, overflow, screenshots)
+## Run locally
 
-## Publish steps (owner)
-1. Create empty public repo **`padi`** on GitHub (no README).
-2. Say "done" — Muse pushes `main` + `gh-pages`, verifies
-   https://iambangees.github.io/padi/ live, adds hub entry (38 → 39)
-   and updates the services count.
-3. Phone test: Talk repeat-back, voice command, backflip, feed, dress him.
+```bash
+python3 -m http.server -d site 8080
+# open http://localhost:8080
+```
+
+## Tests
+
+```bash
+node test-unit.js
+node test-browser.js
+```
+
+## Attribution
+
+Built with [Three.js](https://threejs.org/) (vendored in `site/`;
+see `site/LICENSE-three.txt`).
