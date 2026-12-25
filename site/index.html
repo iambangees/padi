@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings, dances, backflips, walks around his room, plays three mini-games with you, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings, dances, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -202,18 +202,42 @@
     </div>
   </section>
   <section class="panel" id="panel-style" role="tabpanel" hidden>
+    <div class="shop-head">
+      <div>
+        <h2><span data-icon="bag" data-size="18"></span> Padi's shop</h2>
+        <p class="hint">Dress him up: one piece per slot, worn together. Earn coins from games, chat, levels and daily coins.</p>
+      </div>
+      <span class="pill shop-coins"><span data-icon="coin" data-size="16"></span><b id="shopCoins">0</b></span>
+    </div>
+    <div class="deal-banner" id="dealBanner" hidden></div>
+    <div class="wearing-row">
+      <span class="hint" id="wearingLabel">Wearing: nothing yet</span>
+      <span class="wearing-actions">
+        <button class="btn-ghost" id="btnSurprise" type="button"><span data-icon="shuffle" data-size="15"></span> Surprise me</button>
+        <button class="btn-ghost" id="btnUndress" type="button"><span data-icon="x" data-size="15"></span> Take all off</button>
+      </span>
+    </div>
+    <div class="preview-banner" id="previewBanner" hidden>
+      <span id="previewText"></span>
+      <span class="wearing-actions">
+        <button class="btn-primary preview-buy" id="btnPreviewBuy" type="button">Buy it</button>
+        <button class="btn-ghost" id="btnPreviewOff" type="button">Take off</button>
+      </span>
+    </div>
+    <div class="chip-row" id="shopCats" role="tablist" aria-label="Shop categories"></div>
+    <div class="shop-grid" id="shopGrid"></div>
+
+    <h3>Looks</h3>
+    <p class="hint">One-tap outfits. Missing pieces show their total — buy the whole look or just wear what you own.</p>
+    <div class="look-grid" id="lookGrid"></div>
+
+    <h3>Accessory colour</h3>
+    <p class="hint">Recolours the pieces that take a colour: cap, beanie, scarf, bow, hoodie and friends.</p>
+    <div class="swatch-row" id="tintRow" role="radiogroup" aria-label="Accessory colour"></div>
+
     <h3>Fur colour</h3>
     <div class="swatch-row" id="furRow" role="radiogroup" aria-label="Fur colour"></div>
     <label class="toggle-row"><input type="checkbox" id="patternToggle" checked> <span>Stripes</span></label>
-    <h3>Outfit</h3>
-    <div class="chip-row" id="outfitRow" role="radiogroup" aria-label="Outfit">
-      <button class="chip selected" data-outfit="none">None</button>
-      <button class="chip" data-outfit="cap">Cap</button>
-      <button class="chip" data-outfit="glasses">Glasses</button>
-      <button class="chip" data-outfit="chain">Gold chain</button>
-      <button class="chip" data-outfit="scarf">Scarf</button>
-      <button class="chip" data-outfit="bow">Bow</button>
-    </div>
     <h3>Movement</h3>
     <div class="chip-row" id="movementRow" role="radiogroup" aria-label="Movement style">
       <button class="chip" data-movement="wander"><span data-icon="compass" data-size="15"></span> Wander</button>
@@ -221,13 +245,6 @@
       <button class="chip" data-movement="zoomies"><span data-icon="bolt" data-size="15"></span> Zoomies</button>
     </div>
     <p class="hint">Wander: Padi strolls around the room on his own. Zoomies: fast laps and hops. Tap the floor any time and he walks there.</p>
-    <h3>Room</h3>
-    <div class="chip-row" id="roomRow" role="radiogroup" aria-label="Room">
-      <button class="chip selected" data-room="living">Living room</button>
-      <button class="chip" data-room="bedroom">Bedroom</button>
-      <button class="chip" data-room="garden">Garden</button>
-      <button class="chip" data-room="night">Night</button>
-    </div>
     <h3>Names</h3>
     <div class="name-grid">
       <label>Pet name <input id="petNameInput" type="text" maxlength="16" placeholder="Padi"></label>
@@ -245,6 +262,7 @@
 <script src="three.min.js"></script>
 <script src="icons.js"></script>
 <script src="games.js"></script>
+<script src="shop.js"></script>
 <script src="brain.js"></script>
 <script src="voice.js"></script>
 <script src="anim.js"></script>

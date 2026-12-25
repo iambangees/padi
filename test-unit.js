@@ -4,6 +4,7 @@ const Voice = require("./site/voice.js");
 const Anim = require("./site/anim.js");
 const Face = require("./site/face.js");
 const Games = require("./site/games.js");
+const Shop = require("./site/shop.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -555,6 +556,117 @@ ok("help mentions memory + pidgin teacher",
 r = Brain.chatReply("i am bored", Object.assign({}, ctx,
   { memory: { favouriteGame: "Memory Match", notes: [] } }));
 ok("bored suggests remembered favourite game", /Memory Match/.test(r.text), r.text);
+
+// ---- Day 6 shop ----
+ok("catalogue 29 pieces", Shop.ITEMS.length === 29, String(Shop.ITEMS.length));
+ok("catalogue ids unique", new Set(Shop.ITEMS.map(i => i.id)).size === 29);
+ok("every slot stocked", Shop.SLOTS.every(sl => Shop.itemsBySlot(sl.id).length >= 4));
+ok("22 wearables + 7 rooms",
+   Shop.ITEMS.filter(i => i.slot !== "room").length === 22 &&
+   Shop.itemsBySlot("room").length === 7);
+ok("prices sane", Shop.ITEMS.every(i => i.price >= 0 && i.price <= 250 && i.level >= 1 && i.level <= 5));
+ok("looks reference real pieces", Shop.LOOKS.every(l =>
+   Shop.lookPieces(l).length === l.items.length + (l.room ? 1 : 0)));
+ok("8 tints", Shop.TINTS.length === 8 && Shop.tintById("nope").id === "rose");
+
+// grandfathering + migration
+let shop0 = Shop.normaliseShop(null, "chain", "garden");
+ok("legacy outfit migrates to its slot", shop0.equipped.neck === "chain");
+ok("legacy room migrates", shop0.room === "garden");
+ok("pre-Day-6 free pieces all owned",
+   ["cap","bow","glasses","chain","scarf","living","bedroom","garden","night"]
+     .every(id => Shop.isOwned(shop0, id)));
+ok("new pieces not owned by default", !Shop.isOwned(shop0, "crown") && !Shop.isOwned(shop0, "beach"));
+let shopBad = Shop.normaliseShop({ owned: ["crown", "bogus"], equipped: { hat: "crown", eyes: "cap" }, room: "beach", tint: "sky" });
+ok("normalise drops bogus + wrong-slot + unowned room",
+   Shop.isOwned(shopBad, "crown") && shopBad.equipped.hat === "crown" &&
+   shopBad.equipped.eyes === null && shopBad.room === "living" && shopBad.tint === "sky");
+
+// daily deal
+const dealA = Shop.dailyDeal("Fri Dec 25 2026");
+ok("deal is a paid piece", dealA.price > 0);
+ok("deal deterministic", Shop.dailyDeal("Fri Dec 25 2026").id === dealA.id);
+ok("deal price 30% off rounded to 5",
+   Shop.priceFor(dealA, "Fri Dec 25 2026") === Math.round(dealA.price * 0.7 / 5) * 5 &&
+   Shop.isDeal(dealA, "Fri Dec 25 2026"));
+ok("non-deal full price", Shop.ITEMS.filter(i => i.id !== dealA.id && i.price > 0)
+   .every(i => Shop.priceFor(i, "Fri Dec 25 2026") === i.price));
+ok("free stays free on deal day", Shop.priceFor(Shop.itemById("cap"), "Fri Dec 25 2026") === 0);
+ok("deal rotates across a month", new Set(
+   Array.from({length: 30}, (_, d) => Shop.dailyDeal("2026-12-" + (d + 1)).id)).size >= 8);
+
+// buying gates
+let b1 = Shop.buy(shop0, "flower", 100, 1, null);
+ok("buy flower pays exact price", b1.ok && b1.cost === 60 && b1.coins === 40 &&
+   Shop.isOwned(b1.shop, "flower"));
+ok("buy does not mutate original", !Shop.isOwned(shop0, "flower"));
+let b2 = Shop.buy(b1.shop, "flower", 100, 1, null);
+ok("double buy refused", !b2.ok && b2.reason === "owned" && b2.coins === 100);
+let b3 = Shop.buy(shop0, "crown", 999, 1, null);
+ok("level gate refuses crown at lv1", !b3.ok && b3.reason === "level" && b3.needLevel === 3);
+let b4 = Shop.buy(shop0, "beanie", 50, 1, null);
+ok("coins gate reports shortfall", !b4.ok && b4.reason === "coins" && b4.short === 20);
+let b5 = Shop.buy(shop0, dealA.id, 999, 9, "Fri Dec 25 2026");
+ok("buying the deal charges deal price", b5.ok && b5.cost === Shop.priceFor(dealA, "Fri Dec 25 2026"));
+
+// equip combos
+let shop1 = Shop.normaliseShop({ owned: ["sunglasses", "cape", "beach"] });
+let e1 = Shop.equip(shop1, "cap").shop;
+e1 = Shop.equip(e1, "sunglasses").shop;
+e1 = Shop.equip(e1, "chain").shop;
+e1 = Shop.equip(e1, "cape").shop;
+ok("four slots worn together", Shop.equippedItems(e1).length === 4 &&
+   e1.equipped.hat === "cap" && e1.equipped.body === "cape");
+let e2 = Shop.equip(e1, "cap");
+ok("tap worn piece takes it off", e2.ok && e2.wearing === false && e2.shop.equipped.hat === null);
+let e3 = Shop.equip(e2.shop, "bow");
+ok("same slot replaces", e3.shop.equipped.hat === "bow");
+ok("cannot equip unowned", !Shop.equip(shop1, "crown").ok);
+let e4 = Shop.equip(e1, "beach");
+ok("room equip switches room, keeps outfit", e4.shop.room === "beach" &&
+   Shop.equippedItems(e4.shop).length === 4);
+ok("unequipAll keeps room + owned", (() => {
+  const u = Shop.unequipAll(e4.shop);
+  return Shop.equippedItems(u).length === 0 && u.room === "beach" && Shop.isOwned(u, "cape");
+})());
+let rnd = Shop.randomEquipped(shop1, () => 0.99);
+ok("surprise picks owned only", Shop.equippedItems(rnd)
+   .every(it => Shop.isOwned(shop1, it.id)));
+
+// looks
+const royal = Shop.lookById("royal");
+let ls = Shop.lookStatus(shop0, royal, 1, null);
+ok("royal look missing all + locked", !ls.complete && ls.missing.length === 3 &&
+   ls.cost === 180 + 160 + 170 && ls.locked.length === 3);
+let shopRich = Shop.normaliseShop({ owned: ["crown", "medal", "cape"] });
+let ls2 = Shop.lookStatus(shopRich, royal, 5, null);
+ok("royal complete when owned", ls2.complete && ls2.cost === 0);
+let applied = Shop.applyLook(shopRich, royal);
+ok("apply look dresses + tints", applied.equipped.hat === "crown" &&
+   applied.equipped.neck === "medal" && applied.equipped.body === "cape" &&
+   applied.tint === "berry");
+const beachLook = Shop.lookById("beach");
+let appliedBeach = Shop.applyLook(Shop.normaliseShop({ owned: ["flower", "sunglasses", "beach"] }), beachLook);
+ok("beach look moves room too", appliedBeach.room === "beach" &&
+   appliedBeach.equipped.hat === "flower");
+
+// chat parser
+ok("parse wear crown", JSON.stringify(Shop.parseShopRequest("wear the crown")) ===
+   JSON.stringify({ type: "wear", id: "crown" }));
+ok("parse put on sunglasses", Shop.parseShopRequest("put on your sunglasses").id === "sunglasses");
+ok("parse longest alias wins (star shades)", Shop.parseShopRequest("wear the star shades").id === "starshades");
+ok("parse bow tie not bow", Shop.parseShopRequest("wear the bow tie").id === "bowtie");
+ok("parse take off cap", JSON.stringify(Shop.parseShopRequest("take off the cap")) ===
+   JSON.stringify({ type: "remove", id: "cap" }));
+ok("parse go to beach", JSON.stringify(Shop.parseShopRequest("go to the beach")) ===
+   JSON.stringify({ type: "room", id: "beach" }));
+ok("parse open shop", Shop.parseShopRequest("open the shop").type === "shop");
+ok("parse wearing question", Shop.parseShopRequest("what are you wearing?").type === "wearing");
+ok("parse undress", Shop.parseShopRequest("take everything off").type === "undress");
+ok("parse ignores normal chat", Shop.parseShopRequest("tell me a joke") === null &&
+   Shop.parseShopRequest("how are you") === null);
+ok("help mentions shop", /shop/.test(Brain.chatReply("what can you do", ctx).text));
+
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

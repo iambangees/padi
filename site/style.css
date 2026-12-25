@@ -271,3 +271,57 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
 .memory-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}
 .memory-actions .btn-ghost{padding:9px 13px;font-size:13.5px}
 .memory-actions .btn-ghost.danger{color:var(--danger);border-color:rgba(255,123,123,.5)}
+
+/* Day 6 shop */
+.shop-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.shop-head h2{margin:0 0 4px;font-size:19px;display:flex;align-items:center;gap:8px}
+.shop-head h2 svg{color:var(--accent)}
+.shop-head .hint{margin:0}
+.shop-coins{flex:0 0 auto;font-size:15px;padding:8px 13px}
+.shop-coins svg{color:var(--accent)}
+.deal-banner{margin-top:12px;padding:11px 14px;border-radius:14px;font-size:14px;
+  background:linear-gradient(120deg,rgba(255,180,84,.22),rgba(255,123,165,.18));
+  border:1px solid rgba(255,180,84,.45);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.deal-banner svg{color:var(--accent);flex:0 0 auto}
+.deal-banner b{color:var(--accent)}
+.wearing-row{display:flex;gap:10px;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;margin-top:13px}
+.wearing-actions{display:inline-flex;gap:8px;flex-wrap:wrap}
+.wearing-actions .btn-ghost{padding:8px 12px;font-size:13px}
+.preview-banner{margin-top:12px;padding:11px 14px;border-radius:14px;font-size:14px;
+  background:rgba(79,224,192,.13);border:1px solid rgba(79,224,192,.45);
+  display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.preview-buy{padding:9px 14px;font-size:13.5px}
+.shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.shop-item{text-align:left;border-radius:16px;padding:13px;border:1px solid rgba(255,255,255,.13);
+  background:rgba(255,255,255,.07);display:grid;gap:4px;transition:transform .12s,border-color .12s,background .12s;color:var(--text)}
+.shop-item:active{transform:scale(.97)}
+.shop-item .shop-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;
+  background:rgba(255,255,255,.1);color:var(--teal)}
+.shop-item b{font-size:15px}
+.shop-item .desc{color:var(--muted);font-size:12.5px;line-height:1.4}
+.shop-item .price{display:inline-flex;align-items:center;gap:5px;color:var(--accent);
+  font-weight:750;font-size:13.5px;margin-top:2px}
+.shop-item .price s{color:var(--muted);font-weight:600}
+.shop-item .state{display:inline-flex;align-items:center;gap:5px;font-size:13px;
+  font-weight:700;color:var(--muted);margin-top:2px}
+.shop-item.wearing{border-color:var(--accent);background:rgba(255,180,84,.14)}
+.shop-item.wearing .state{color:var(--accent)}
+.shop-item.wearing .shop-ico{color:var(--accent)}
+.shop-item.locked{opacity:.62}
+.shop-item .deal-tag{justify-self:start;font-size:11px;font-weight:800;letter-spacing:.04em;
+  text-transform:uppercase;color:#3a1c00;background:var(--accent);
+  padding:2px 8px;border-radius:999px}
+.shop-item .try{justify-self:start;font-size:12px;font-weight:700;color:var(--teal);
+  border:1px dashed rgba(79,224,192,.55);padding:3px 9px;border-radius:999px;margin-top:3px}
+.look-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:11px}
+.look-card{border-radius:16px;padding:13px;border:1px solid rgba(255,255,255,.13);
+  background:rgba(255,255,255,.07);display:grid;gap:4px}
+.look-card .shop-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;
+  background:rgba(255,255,255,.1);color:var(--accent2)}
+.look-card b{font-size:15px}
+.look-card .desc{color:var(--muted);font-size:12.5px;line-height:1.4}
+.look-card .pieces{color:var(--muted);font-size:12px;line-height:1.45}
+.look-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+.look-actions button{padding:8px 12px;font-size:13px;border-radius:11px}
+@media (max-width:420px){.shop-grid,.look-grid{grid-template-columns:repeat(2,1fr)}}

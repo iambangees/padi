@@ -66,7 +66,24 @@ polish pass before done.
   Tests 192 unit + 73 browser. SW padi-v7.
   Honest limit: still a rule-based brain, not a cloud AI — it only knows
   what its patterns catch, and memory never leaves the device.
-- [ ] **Day 6 — Outfits / rooms / shop depth**
+- [x] **Day 6 — Outfits / rooms / shop depth** (2026-12-25): real shop in
+  the Style tab (site/shop.js pure economy logic) — 22 wearable pieces in
+  combinable slots (hat / eyes / neck / body: crown, wizard hat, halo,
+  party hat, beanie, headphones, flower, sunglasses, star shades, hero
+  mask, bell collar, bow tie, gold medal, hoodie, backpack, cape, wings
+  + the originals) worn together, plus 3 new rooms (beach with umbrella/
+  sea, snow day with snowman/pines, space with ringed planet/rocket) for
+  7 total. Starter pieces stay free and owned (grandfathered, legacy
+  outfit/room migrate into slots); new pieces cost coins from
+  games/chat/levels/daily coins, fancier ones ask for a level (wings
+  lv5), one piece 30% off daily (rotating deal banner). Try-on preview
+  before buying (pieces and rooms), 6 one-tap Looks with buy-the-rest
+  totals (Cool Cat, Royal, Beach Day, Cosy, Super Padi, Party Time),
+  8 accessory colours recolouring tintable pieces live, Surprise me,
+  category filters, wearing summary. Chat dressing: "wear the crown",
+  "take off the cap", "go to the beach", "what are you wearing",
+  "open the shop", "take everything off" (Pidgin replies too).
+  Tests 238 unit + 92 browser. SW padi-v8.
 - [ ] **Day 7 — Sing-along songs + dance choreography**
 - [ ] **Day 8 — Camera AR-ish photo mode**
 - [ ] **Day 9 — Routines / reminders**

@@ -98,15 +98,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("locked tricks shown", await page.evaluate(() =>
     document.querySelectorAll(".trick.locked").length >= 2));
 
-  // customise: fur, outfit, room
+  // customise: fur, outfit, room (Day 6 shop cards)
   await page.click('[data-panel="style"]');
   await sleep(250);
-  await page.evaluate(() => document.querySelectorAll(".swatch")[4].click()); // pink
-  await page.evaluate(() => document.querySelector('[data-outfit="chain"]').click());
-  await page.evaluate(() => document.querySelector('[data-room="garden"]').click());
+  await page.evaluate(() => document.querySelectorAll("#furRow .swatch")[4].click()); // pink
+  await page.evaluate(() => document.querySelector('[data-shop-item="chain"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-cat="room"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-item="garden"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-cat="all"]').click());
   await sleep(700);
   ok("customise applied", await page.evaluate(() =>
-    window.__padi.state.fur === "pink" && window.__padi.state.outfit === "chain" &&
+    window.__padi.state.fur === "pink" && window.__padi.state.shop.equipped.neck === "chain" &&
     window.__padi.state.room === "garden" && window.__padi.pet.outfits.chain.visible));
   await page.evaluate(() => window.scrollTo(0, 0));
   await sleep(500);
@@ -628,6 +630,141 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     Object.keys(window.__padi.state.memory).length === 1 &&
     document.querySelectorAll("#memoryList .memory-item").length === 0 &&
     !document.getElementById("memoryEmpty").hidden));
+
+
+  // ---- Day 6 shop: preview, buy, combos, tint, looks, rooms, chat ----
+  await page.evaluate(() => {
+    window.__padi.state.coins = 900;
+    window.__padi.state.level = 5;
+    window.__padi.shop.renderShop();
+  });
+  await page.click('[data-panel="style"]');
+  await sleep(300);
+  ok("shop lists 29 pieces", await page.evaluate(() =>
+    document.querySelectorAll(".shop-item").length === 29));
+  ok("deal banner shows", await page.evaluate(() =>
+    !document.getElementById("dealBanner").hidden &&
+    /Today's deal/.test(document.getElementById("dealBanner").innerText)));
+  await page.evaluate(() => document.querySelector('[data-shop-cat="hat"]').click());
+  await sleep(200);
+  ok("hat category filters to 9", await page.evaluate(() =>
+    document.querySelectorAll(".shop-item").length === 9));
+  await page.evaluate(() => document.querySelector('[data-shop-cat="all"]').click());
+  await sleep(200);
+  // try on the crown (unowned): visible on pet, not owned, banner up
+  await page.evaluate(() => document.querySelector('[data-shop-item="crown"]').click());
+  await sleep(400);
+  ok("try-on previews without owning", await page.evaluate(() =>
+    window.__padi.pet.outfits.crown.visible &&
+    !window.__padi.shop.api.isOwned(window.__padi.state.shop, "crown") &&
+    !document.getElementById("previewBanner").hidden &&
+    window.__padi.shop.previewId() === "crown"));
+  const coinsBefore = await page.evaluate(() => window.__padi.state.coins);
+  const crownPrice = await page.evaluate(() =>
+    window.__padi.shop.api.priceFor(window.__padi.shop.api.itemById("crown"),
+      new Date().toDateString()));
+  await page.evaluate(() => document.getElementById("btnPreviewBuy").click());
+  await sleep(400);
+  ok("buy crown: paid deal-aware price, owned + worn", await page.evaluate((before, price) =>
+    window.__padi.state.coins === before - price &&
+    window.__padi.shop.api.isOwned(window.__padi.state.shop, "crown") &&
+    window.__padi.state.shop.equipped.hat === "crown" &&
+    window.__padi.pet.outfits.crown.visible &&
+    document.getElementById("previewBanner").hidden, coinsBefore, crownPrice));
+  // combo: cap replaces crown in hat slot, glasses + chain stay on
+  await page.evaluate(() => document.querySelector('[data-shop-item="cap"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-item="glasses"]').click());
+  await sleep(400);
+  ok("slots combine (cap+glasses+chain)", await page.evaluate(() =>
+    window.__padi.pet.outfits.cap.visible && window.__padi.pet.outfits.glasses.visible &&
+    window.__padi.pet.outfits.chain.visible && !window.__padi.pet.outfits.crown.visible));
+  ok("wearing label lists pieces", await page.evaluate(() =>
+    /Cap/.test(document.getElementById("wearingLabel").innerText)));
+  // tint
+  await page.evaluate(() => document.querySelector('[data-tint="sky"]').click());
+  await sleep(200);
+  ok("accessory tint applies", await page.evaluate(() =>
+    window.__padi.state.shop.tint === "sky" && window.__padi.pet.tintHex === "#3a9bd5"));
+  // royal look: buy the rest (medal + cape), crown already owned
+  await page.evaluate(() => {
+    const card = document.querySelector('[data-look="royal"]');
+    card.querySelectorAll("button")[1].click();
+  });
+  await sleep(500);
+  ok("royal look bought + worn", await page.evaluate(() =>
+    window.__padi.state.shop.equipped.hat === "crown" &&
+    window.__padi.state.shop.equipped.neck === "medal" &&
+    window.__padi.state.shop.equipped.body === "cape" &&
+    window.__padi.pet.outfits.cape.visible && window.__padi.pet.outfits.medal.visible &&
+    window.__padi.state.shop.tint === "berry"));
+  // beach room: preview then buy
+  await page.evaluate(() => document.querySelector('[data-shop-cat="room"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-item="beach"]').click());
+  await sleep(400);
+  ok("room try-on previews beach", await page.evaluate(() =>
+    window.__padi.pet.roomName === "beach" && window.__padi.pet.beach.visible &&
+    window.__padi.state.shop.room !== "beach"));
+  await page.evaluate(() => document.getElementById("btnPreviewBuy").click());
+  await sleep(500);
+  ok("beach bought + moved in", await page.evaluate(() =>
+    window.__padi.state.shop.room === "beach" && window.__padi.pet.roomName === "beach"));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(600);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-look.png") });
+  await page.evaluate(() => document.getElementById("panel-style").scrollIntoView());
+  await sleep(400);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-shop.png") });
+  // gates: no coins, then level
+  await page.evaluate(() => { window.__padi.state.coins = 0; window.__padi.shop.renderShop(); });
+  await page.evaluate(() => document.querySelector('[data-shop-cat="body"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-item="wings"]').click());
+  await page.evaluate(() => document.getElementById("btnPreviewBuy").click());
+  await sleep(300);
+  ok("no-coins buy refused with toast", await page.evaluate(() =>
+    !window.__padi.shop.api.isOwned(window.__padi.state.shop, "wings") &&
+    /Not enough coins/.test(document.getElementById("toast").innerText)));
+  await page.evaluate(() => {
+    window.__padi.state.coins = 900; window.__padi.state.level = 1;
+    window.__padi.shop.renderShop();
+  });
+  await page.evaluate(() => document.querySelector('[data-shop-cat="hat"]').click());
+  await page.evaluate(() => document.querySelector('[data-shop-item="halo"]').click());
+  await page.evaluate(() => document.getElementById("btnPreviewBuy").click());
+  await sleep(300);
+  ok("level gate refused with toast", await page.evaluate(() =>
+    !window.__padi.shop.api.isOwned(window.__padi.state.shop, "halo") &&
+    /level 4/.test(document.getElementById("toast").innerText)));
+  await page.evaluate(() => document.getElementById("btnPreviewOff").click());
+  await sleep(300);
+  ok("take-off preview restores outfit", await page.evaluate(() =>
+    !window.__padi.pet.outfits.halo.visible && window.__padi.pet.outfits.crown.visible));
+  // chat dressing
+  await page.click('[data-panel="chat"]');
+  await sleep(200);
+  await page.type("#chatInput", "wear the scarf");
+  await page.click("#chatForm .send");
+  await sleep(400);
+  ok("chat wear scarf (neck slot swap)", await page.evaluate(() =>
+    window.__padi.state.shop.equipped.neck === "scarf" &&
+    window.__padi.pet.outfits.scarf.visible));
+  const wearingReply = await page.evaluate(() =>
+    window.__padi.handleChat("what are you wearing", true).text);
+  ok("chat wearing answer", /Crown/.test(wearingReply) && /Scarf/.test(wearingReply),
+     wearingReply);
+  await page.evaluate(() => window.__padi.handleChat("take everything off", true));
+  await sleep(300);
+  ok("chat undress clears slots", await page.evaluate(() =>
+    window.__padi.shop.api.equippedItems(window.__padi.state.shop).length === 0 &&
+    !window.__padi.pet.outfits.crown.visible));
+  const shopReply = await page.evaluate(() =>
+    window.__padi.handleChat("open the shop", true).text);
+  ok("chat opens shop panel", await page.evaluate(() =>
+    !document.getElementById("panel-style").hidden));
+  ok("shop persisted to localStorage", await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("padi-v1"));
+    return saved.shop && saved.shop.owned.includes("crown") &&
+      saved.shop.owned.includes("beach") && saved.shop.room === "beach";
+  }));
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

@@ -45,8 +45,15 @@ vendored locally — no external models, works offline after first load).
 - **Care systems**: belly/happy/energy meters decaying over real time,
   feeding menu (free fish, suya, jollof, cake...), coins, XP, levels,
   trick unlocks, daily coins, time-aware greetings.
-- **Customise**: 8 fur colours, stripes on/off, outfits (cap, glasses, gold
-  chain, scarf, bow), 4 rooms (living, bedroom, garden, night), names.
+- **Shop + customise** (Style tab): 22 wearable pieces in combinable slots
+  (hat / eyes / neck / body — crown, wizard hat, halo, star shades, hero
+  mask, medal, cape, wings, hoodie and more) plus 7 rooms (living, bedroom,
+  garden, night, beach, snow day, space). Starter pieces are free forever;
+  new pieces cost coins earned from games/chat/levels, fancier ones ask for
+  a level, one piece is 30% off each day, and everything can be tried on
+  before buying. Six one-tap Looks, 8 accessory colours, 8 fur colours,
+  stripes on/off, names. Chat works too: "wear the crown", "go to the
+  beach", "what are you wearing", "open the shop".
 - **Photo mode**: snapshot PNG download.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 

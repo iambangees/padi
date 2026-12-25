@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -9,7 +9,7 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, games: null, memory: null,
+    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null,
     chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -19,11 +19,14 @@
     state.meters = Object.assign({}, DEFAULTS.meters, state.meters || {});
     state.games = Games.normaliseRecords(state.games);
     state.memory = Brain.normaliseMemory(state.memory);
+    state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
   } catch (e) {
     state = Object.assign({}, DEFAULTS);
     state.games = Games.normaliseRecords(null);
     state.memory = Brain.normaliseMemory(null);
+    state.shop = Shop.normaliseShop(null, state.outfit, state.room);
   }
+  state.room = state.shop.room;
 
   // decay over real elapsed time (cap at 48h so a holiday is not a tragedy)
   var hoursAway = Math.min((Date.now() - (state.lastSeen || Date.now())) / 3600000, 48);
@@ -40,8 +43,9 @@
   /* ---------- 3D pet ---------- */
   var pet = new window.PadiPet($("petCanvas"), { onPoke: onPoke, onExpression: renderEmotion });
   pet.setFur(state.fur, state.pattern);
-  pet.setOutfit(state.outfit);
-  pet.setRoom(state.room);
+  pet.setEquipped(state.shop.equipped);
+  pet.setTint(Shop.tintById(state.shop.tint).hex);
+  pet.setRoom(state.shop.room);
   state.movement = pet.setMovement(state.movement || "wander");
   pet.start();
   window.__padi = { pet: pet, state: state };
@@ -134,6 +138,7 @@
     $("meterHappy").style.width = state.meters.happiness + "%";
     $("meterEnergy").style.width = state.meters.energy + "%";
     $("coinCount").textContent = state.coins;
+    if ($("shopCoins")) $("shopCoins").textContent = state.coins;
     $("levelCount").textContent = state.level;
     $("xpLabel").textContent = "Level " + state.level + " · " + state.xp + "/" + Brain.xpForLevel(state.level) + " XP";
     $("meterXp").style.width = Math.min(100, state.xp / Brain.xpForLevel(state.level) * 100) + "%";
@@ -235,7 +240,7 @@
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
     "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
     "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
-    "Dance", "What can you do?"];
+    "Dance", "Open the shop", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -244,6 +249,18 @@
   });
   function handleChat(text, silentUser) {
     if (!silentUser) addMsg(text, "me");
+    /* Day 6 shop requests ("wear the crown", "go to the beach") are
+       handled here so they can actually dress him / move rooms. */
+    if (!state.chatPending) {
+      var shopReq = Shop.parseShopRequest(text);
+      if (shopReq) {
+        var shopReply = handleShopRequest(shopReq);
+        say(shopReply);
+        gainXp(5, 2);
+        renderMeters(); save();
+        return { text: shopReply, shop: shopReq };
+      }
+    }
     var now = new Date();
     var reply = Brain.chatReply(text, {
       petName: state.petName, userName: state.userName, pidgin: state.pidgin,
@@ -1174,7 +1191,7 @@
     b.addEventListener("click", function () {
       state.fur = name;
       pet.setFur(name, state.pattern);
-      document.querySelectorAll(".swatch").forEach(function (s) { s.classList.toggle("selected", s === b); });
+      document.querySelectorAll("#furRow .swatch").forEach(function (s) { s.classList.toggle("selected", s === b); });
       pet.play("spin"); SFX.squeak(); save();
     });
     $("furRow").appendChild(b);
@@ -1183,24 +1200,353 @@
   $("patternToggle").addEventListener("change", function () {
     state.pattern = this.checked; pet.setFur(state.fur, state.pattern); save();
   });
-  document.querySelectorAll("#outfitRow .chip").forEach(function (chip) {
-    chip.classList.toggle("selected", chip.getAttribute("data-outfit") === state.outfit);
-    chip.addEventListener("click", function () {
-      state.outfit = chip.getAttribute("data-outfit");
-      pet.setOutfit(state.outfit);
-      document.querySelectorAll("#outfitRow .chip").forEach(function (c) { c.classList.toggle("selected", c === chip); });
-      pet.play("happy"); SFX.chime(); gainXp(3, 2); save();
+  /* ---------- shop: outfits, rooms, looks (Day 6) ---------- */
+  var shopCat = "all";
+  var preview = null; /* {id, equipped, room} while trying an unowned piece */
+
+  function todayStr() { return new Date().toDateString(); }
+  function syncLegacyStyle() {
+    state.room = state.shop.room;
+    var worn = Shop.equippedItems(state.shop);
+    state.outfit = worn.length ? worn[0].id : "none";
+  }
+  function applyShopToPet() {
+    pet.setEquipped(state.shop.equipped);
+    pet.setTint(Shop.tintById(state.shop.tint).hex);
+    pet.setRoom(state.shop.room);
+    syncLegacyStyle();
+  }
+  function wearingText() {
+    var worn = Shop.equippedItems(state.shop);
+    var room = Shop.itemById(state.shop.room);
+    if (!worn.length) return "Wearing: nothing yet · " + room.name;
+    return "Wearing: " + worn.map(function (it) { return it.name; }).join(", ") +
+      " · " + room.name;
+  }
+  function clearPreview(restore) {
+    if (!preview) return;
+    preview = null;
+    $("previewBanner").hidden = true;
+    if (restore) applyShopToPet();
+  }
+  function previewItem(id) {
+    var item = Shop.itemById(id);
+    if (!item) return;
+    clearPreview(true);
+    preview = { id: id };
+    if (item.slot === "room") {
+      pet.setRoom(id);
+    } else {
+      var eq = Object.assign({}, state.shop.equipped);
+      eq[item.slot] = id;
+      pet.setEquipped(eq);
+    }
+    var price = Shop.priceFor(item, todayStr());
+    var locked = state.level < item.level;
+    $("previewText").textContent = "Trying on: " + item.name + " — " +
+      (locked ? "unlocks at level " + item.level : price + " coins") +
+      (Shop.isDeal(item, todayStr()) ? " (today's deal)" : "");
+    $("btnPreviewBuy").textContent = locked ? "Level " + item.level + " needed"
+      : "Buy for " + price;
+    $("previewBanner").hidden = false;
+    pet.play("happy"); SFX.pop();
+    renderShop();
+  }
+  function buyItem(id) {
+    var item = Shop.itemById(id);
+    var r = Shop.buy(state.shop, id, state.coins, state.level, todayStr());
+    if (!r.ok) {
+      if (r.reason === "level")
+        toast(item.name + " unlocks at level " + r.needLevel + ". Keep playing and chatting.");
+      else if (r.reason === "coins")
+        toast("Not enough coins — " + item.name + " is " + r.cost + ", you need " +
+          r.short + " more. Games and daily coins will get you there.");
+      else if (r.reason === "owned") toast("You already own " + item.name + ".");
+      SFX.pop();
+      return false;
+    }
+    state.shop = r.shop;
+    state.coins = r.coins;
+    clearPreview(false);
+    var eq = Shop.equip(state.shop, id);
+    if (eq.ok) state.shop = eq.shop;
+    applyShopToPet();
+    pet.play(item.slot === "room" ? "jump" : "happy");
+    pet.setExpression("proud", 4);
+    SFX.chime();
+    say(state.pidgin ? "Na my " + item.name + " be this! I fine die."
+      : "My " + item.name + "! How do I look?", false);
+    gainXp(6, 3);
+    renderMeters(); renderShop(); save();
+    return true;
+  }
+  function equipItem(id) {
+    var item = Shop.itemById(id);
+    clearPreview(true);
+    var r = Shop.equip(state.shop, id);
+    if (!r.ok) return false;
+    state.shop = r.shop;
+    applyShopToPet();
+    if (item.slot === "room") {
+      pet.play("jump");
+      say(state.pidgin ? "Na " + item.name + " we dey now. Correct place."
+        : "The " + item.name + ". Lovely spot.", false);
+    } else if (r.wearing) {
+      pet.play("happy"); SFX.chime();
+      say(state.pidgin ? item.name + " don enter. I dey shine."
+        : item.name + " on. Looking sharp, if I say so myself.", false);
+      gainXp(3, 2);
+    } else {
+      pet.play("wave"); SFX.pop();
+      say(state.pidgin ? item.name + " don comot." : item.name + " off.", false);
+    }
+    renderMeters(); renderShop(); save();
+    return true;
+  }
+  function shopCard(item) {
+    var owned = Shop.isOwned(state.shop, item.id);
+    var wearing = item.slot === "room"
+      ? state.shop.room === item.id && !preview
+      : state.shop.equipped[item.slot] === item.id && !preview;
+    var trying = preview && preview.id === item.id;
+    var price = Shop.priceFor(item, todayStr());
+    var deal = Shop.isDeal(item, todayStr());
+    var locked = state.level < item.level;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "shop-item" + (wearing ? " wearing" : "") + (locked && !owned ? " locked" : "");
+    b.setAttribute("data-shop-item", item.id);
+    b.setAttribute("aria-pressed", String(!!wearing));
+    var stateHtml;
+    if (trying) stateHtml = '<span class="state">' + Icons.icon("eye", 15) + "Trying on</span>";
+    else if (wearing) stateHtml = '<span class="state">' + Icons.icon("check", 15) +
+      (item.slot === "room" ? "You are here" : "Wearing") + "</span>";
+    else if (owned) stateHtml = '<span class="state">' + Icons.icon("check", 15) +
+      (item.slot === "room" ? "Owned — tap to go" : "Owned — tap to wear") + "</span>";
+    else if (locked) stateHtml = '<span class="state">' + Icons.icon("lock", 15) +
+      "Level " + item.level + " · " + price + " coins</span>" +
+      '<span class="try">Tap to try on</span>';
+    else stateHtml = '<span class="price">' + Icons.icon("coin", 15) +
+      (deal ? "<s>" + item.price + "</s> " : "") + price + " coins</span>" +
+      '<span class="try">Tap to try on</span>';
+    b.innerHTML = (deal && !owned ? '<span class="deal-tag">Deal today</span>' : "") +
+      '<span class="shop-ico">' + Icons.icon(item.icon, 24) + "</span><b></b>" +
+      '<span class="desc"></span>' + stateHtml;
+    b.querySelector("b").textContent = item.name;
+    b.querySelector(".desc").textContent = item.desc;
+    b.addEventListener("click", function () {
+      if (owned) equipItem(item.id);
+      else previewItem(item.id);
     });
-  });
-  document.querySelectorAll("#roomRow .chip").forEach(function (chip) {
-    chip.classList.toggle("selected", chip.getAttribute("data-room") === state.room);
-    chip.addEventListener("click", function () {
-      state.room = chip.getAttribute("data-room");
-      pet.setRoom(state.room);
-      document.querySelectorAll("#roomRow .chip").forEach(function (c) { c.classList.toggle("selected", c === chip); });
-      pet.play("jump"); save();
+    return b;
+  }
+  function renderLooks() {
+    var grid = $("lookGrid");
+    grid.innerHTML = "";
+    Shop.LOOKS.forEach(function (look) {
+      var st = Shop.lookStatus(state.shop, look, state.level, todayStr());
+      var card = document.createElement("div");
+      card.className = "look-card";
+      card.setAttribute("data-look", look.id);
+      card.innerHTML = '<span class="shop-ico">' + Icons.icon(look.icon, 24) + "</span><b></b>" +
+        '<span class="desc"></span><span class="pieces"></span>' +
+        '<span class="look-actions"></span>';
+      card.querySelector("b").textContent = look.name;
+      card.querySelector(".desc").textContent = look.desc;
+      card.querySelector(".pieces").textContent = st.pieces.map(function (it) {
+        return it.name + (Shop.isOwned(state.shop, it.id) ? "" : " (" +
+          Shop.priceFor(it, todayStr()) + ")");
+      }).join(" · ");
+      var actions = card.querySelector(".look-actions");
+      var wear = document.createElement("button");
+      wear.type = "button"; wear.className = "btn-secondary";
+      wear.innerHTML = Icons.icon("shirt", 15) + (st.complete ? " Wear look" : " Wear what I own");
+      wear.addEventListener("click", function () {
+        clearPreview(true);
+        state.shop = Shop.applyLook(state.shop, look);
+        applyShopToPet();
+        pet.play("dance"); SFX.chime();
+        say(state.pidgin ? look.name + "! See as I fine."
+          : look.name + ". Rate the fit.", false);
+        if (!st.complete) toast("Still missing: " +
+          st.missing.map(function (it) { return it.name; }).join(", ") +
+          " (" + st.cost + " coins for the rest).");
+        gainXp(4, 2);
+        renderMeters(); renderShop(); save();
+      });
+      actions.appendChild(wear);
+      if (!st.complete) {
+        var buyAll = document.createElement("button");
+        buyAll.type = "button"; buyAll.className = "btn-primary";
+        buyAll.innerHTML = Icons.icon("coin", 15) + " Buy rest · " + st.cost;
+        buyAll.addEventListener("click", function () {
+          if (st.locked.length) {
+            toast(st.locked[0].name + " unlocks at level " + st.locked[0].level + ".");
+            return;
+          }
+          if (state.coins < st.cost) {
+            toast("The rest of " + look.name + " is " + st.cost + " coins — you need " +
+              (st.cost - state.coins) + " more.");
+            return;
+          }
+          st.missing.forEach(function (it) {
+            var r = Shop.buy(state.shop, it.id, state.coins, state.level, todayStr());
+            if (r.ok) { state.shop = r.shop; state.coins = r.coins; }
+          });
+          clearPreview(false);
+          state.shop = Shop.applyLook(state.shop, look);
+          applyShopToPet();
+          pet.play("dance"); pet.setExpression("proud", 4.5); SFX.chime();
+          say(state.pidgin ? "Full " + look.name + "! Money well spent."
+            : "The full " + look.name + " look. Money well spent.", false);
+          gainXp(10, 4);
+          renderMeters(); renderShop(); save();
+        });
+        actions.appendChild(buyAll);
+      }
+      grid.appendChild(card);
     });
+  }
+  function renderTintRow() {
+    var row = $("tintRow");
+    row.innerHTML = "";
+    Shop.TINTS.forEach(function (tint) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "swatch" + (state.shop.tint === tint.id ? " selected" : "");
+      b.style.background = tint.hex;
+      b.setAttribute("data-tint", tint.id);
+      b.setAttribute("aria-label", tint.name + " accessory colour");
+      b.setAttribute("aria-checked", String(state.shop.tint === tint.id));
+      b.addEventListener("click", function () {
+        state.shop.tint = tint.id;
+        pet.setTint(tint.hex);
+        SFX.squeak();
+        renderTintRow(); save();
+      });
+      row.appendChild(b);
+    });
+  }
+  function renderShop() {
+    var cats = [{ id: "all", name: "All" }].concat(Shop.SLOTS);
+    var catRow = $("shopCats");
+    catRow.innerHTML = "";
+    cats.forEach(function (cat) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip" + (shopCat === cat.id ? " selected" : "");
+      chip.textContent = cat.name;
+      chip.setAttribute("data-shop-cat", cat.id);
+      chip.addEventListener("click", function () { shopCat = cat.id; renderShop(); });
+      catRow.appendChild(chip);
+    });
+    var deal = Shop.dailyDeal(todayStr());
+    var banner = $("dealBanner");
+    if (Shop.isOwned(state.shop, deal.id)) {
+      banner.hidden = true;
+    } else {
+      banner.hidden = false;
+      banner.innerHTML = Icons.icon("tag", 17) +
+        "<span>Today's deal: <b></b> for <b>" + Shop.priceFor(deal, todayStr()) +
+        " coins</b> instead of " + deal.price + ". New deal tomorrow.</span>";
+      banner.querySelector("b").textContent = deal.name;
+    }
+    var grid = $("shopGrid");
+    grid.innerHTML = "";
+    Shop.ITEMS.filter(function (it) { return shopCat === "all" || it.slot === shopCat; })
+      .forEach(function (item) { grid.appendChild(shopCard(item)); });
+    $("wearingLabel").textContent = wearingText();
+    if ($("shopCoins")) $("shopCoins").textContent = state.coins;
+    renderLooks();
+    renderTintRow();
+  }
+  $("btnPreviewBuy").addEventListener("click", function () {
+    if (preview) buyItem(preview.id);
   });
+  $("btnPreviewOff").addEventListener("click", function () {
+    clearPreview(true); renderShop(); SFX.pop();
+  });
+  $("btnUndress").addEventListener("click", function () {
+    clearPreview(true);
+    state.shop = Shop.unequipAll(state.shop);
+    applyShopToPet();
+    pet.play("wave"); SFX.pop();
+    say(state.pidgin ? "All don comot. Natural Padi." : "All off. Natural Padi.", false);
+    renderShop(); save();
+  });
+  $("btnSurprise").addEventListener("click", function () {
+    clearPreview(true);
+    state.shop = Shop.randomEquipped(state.shop);
+    applyShopToPet();
+    pet.play("spin"); SFX.chime();
+    say(state.pidgin ? "Surprise look! How I be?" : "Surprise look. How do I look?", false);
+    gainXp(3, 2);
+    renderMeters(); renderShop(); save();
+  });
+
+  /* Chat shop requests, answered with real dressing / moving. */
+  function handleShopRequest(req) {
+    var pidgin = state.pidgin;
+    if (req.type === "shop") {
+      switchPanel("style");
+      return pidgin ? "Na my shop be this. Tap anything, try am on first before you buy."
+        : "Welcome to my shop. Tap anything to try it on before you buy.";
+    }
+    if (req.type === "wearing") {
+      var worn = Shop.equippedItems(state.shop);
+      var room = Shop.itemById(state.shop.room);
+      if (!worn.length) return pidgin
+        ? "I no wear anything now, I dey for " + room.name + ". Open my shop make we fix am."
+        : "Nothing right now, just my fur, here in the " + room.name + ". Open the shop and fix that.";
+      return pidgin
+        ? "I wear " + worn.map(function (it) { return it.name; }).join(", ") +
+          ", and I dey for " + room.name + "."
+        : "I am wearing " + worn.map(function (it) { return it.name; }).join(", ") +
+          ", here in the " + room.name + ".";
+    }
+    if (req.type === "undress") {
+      clearPreview(true);
+      state.shop = Shop.unequipAll(state.shop);
+      applyShopToPet(); pet.play("wave"); renderShop(); save();
+      return pidgin ? "All don comot. Natural Padi." : "All off. Natural Padi.";
+    }
+    var item = Shop.itemById(req.id);
+    if (!item) return pidgin ? "I no get that one for shop." : "I do not have that in the shop.";
+    if (req.type === "remove") {
+      if (state.shop.equipped[item.slot] === item.id) {
+        equipItem(item.id);
+        return pidgin ? item.name + " don comot." : item.name + " off.";
+      }
+      return pidgin ? "I no even wear " + item.name + " now."
+        : "I am not even wearing the " + item.name + " right now.";
+    }
+    /* wear / room */
+    if (Shop.isOwned(state.shop, item.id)) {
+      if (item.slot !== "room" && state.shop.equipped[item.slot] === item.id)
+        return pidgin ? "I don wear " + item.name + " already. See am."
+          : "Already wearing the " + item.name + ". Look at me.";
+      if (item.slot === "room" && state.shop.room === item.id)
+        return pidgin ? "Na " + item.name + " we dey already."
+          : "We are already in the " + item.name + ".";
+      equipItem(item.id);
+      return pidgin ? item.name + " don enter. I dey shine."
+        : item.name + (item.slot === "room" ? ". Lovely spot." : " on. How do I look?");
+    }
+    switchPanel("style");
+    previewItem(item.id);
+    var price = Shop.priceFor(item, todayStr());
+    if (state.level < item.level)
+      return pidgin
+        ? "I dey try " + item.name + " for you, but e go unlock for level " + item.level + "."
+        : "Trying the " + item.name + " on for you — it unlocks at level " + item.level + ".";
+    return pidgin
+      ? "I dey try " + item.name + " — na " + price + " coins. You get " + state.coins +
+        ". Tap Buy if you like am."
+      : "Trying on the " + item.name + " — " + price + " coins, and you have " +
+        state.coins + ". Tap Buy if you like it.";
+  }
+  renderShop();
+
   document.querySelectorAll("#movementRow .chip").forEach(function (chip) {
     chip.classList.toggle("selected", chip.getAttribute("data-movement") === state.movement);
     chip.addEventListener("click", function () {
@@ -1252,6 +1598,9 @@
   window.__padi.face = Face;
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
+  window.__padi.shop = { api: Shop, renderShop: renderShop, buyItem: buyItem,
+    equipItem: equipItem, previewItem: previewItem,
+    previewId: function () { return preview && preview.id; } };
   window.__padi.games = {
     openGames: openGames, openGame: openGame, startCatch: startCatch,
     startMemory: startMemory, startSays: startSays, tapPad: tapPad,
