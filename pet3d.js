@@ -6,6 +6,7 @@
   var T = window.THREE;
   var Anim = window.PadiAnim;
   var Face = window.PadiFace;
+  var Music = window.PadiMusic;
 
   function mat(color, opts) {
     return new T.MeshStandardMaterial(Object.assign(
@@ -141,6 +142,10 @@
     this.speaking = false;
     this.mouthLevel = null; this._mouthSmooth = 0;
     this.action = null;
+    /* Day 7 performance state: sing-along + choreographed dance,
+       driven beat-by-beat from the app's audio clock. */
+    this.performance = null; this.perfActive = false;
+    this.perfWeight = 0; this.perfBeat = 0; this._perfLastBeat = -1;
     this.lookX = 0; this.lookY = 0;
     this.blinkT = 2 + Math.random() * 2;
     this.blinking = 0;
@@ -1015,6 +1020,7 @@
       return "walk";
     }
     if (!DURATIONS[action]) action = "wave";
+    if (this.perfActive) this.stopPerformance();
     /* anticipation / reaction impulses feed the squash + ear springs */
     if (action === "pokeHead" || action === "pokeBody") this.squash.v -= 1.5;
     if (action === "pokeBelly") { this.squash.v -= 2; this.bellySpring.v += 3.2; }
@@ -1033,8 +1039,49 @@
     return action;
   };
   PadiPet.prototype.currentAction = function () {
+    if (this.perfActive && this.performance)
+      return this.performance.sing ? "sing" : "dance";
     if (this.action) return this.action.name;
     return this.walkSpeed > 0.12 ? "walk" : "idle";
+  };
+  /* Day 7: start a sing-along / dance performance. opts: {sing: bool,
+     danceId: id|null, expression: face id}. The app feeds the beat with
+     setPerformanceBeat() from its audio clock so body, lyrics and music
+     stay locked together. */
+  PadiPet.prototype.startPerformance = function (opts) {
+    opts = opts || {};
+    this.action = null;
+    this.target = null; this.commandedWalk = false;
+    this.performance = {
+      sing: !!opts.sing,
+      dance: opts.danceId && Music ? Music.danceById(opts.danceId) : null
+    };
+    this.perfActive = true;
+    this.perfBeat = 0; this._perfLastBeat = -1;
+    this.mic.visible = this.performance.sing;
+    this.foodProp.visible = this.cup.visible = false;
+    this.bubbleGroup.visible = this.zzz.visible = this.dizzy.visible = false;
+    this.heartsAction = false;
+    this.setExpression(opts.expression ||
+      (this.performance.sing ? "joyful" : "playful"), 9999);
+    return this.currentAction();
+  };
+  PadiPet.prototype.setPerformanceBeat = function (beat) {
+    this.perfBeat = beat;
+  };
+  PadiPet.prototype.stopPerformance = function () {
+    this.perfActive = false;
+    this.mic.visible = false;
+    this.speaking = false; this.mouthLevel = null;
+    this._clearNotes();
+    if (this.expressionTimer > 9000) this.expressionTimer = 0.4;
+    this.pauseTimer = Math.max(this.pauseTimer, 1.2);
+  };
+  PadiPet.prototype.isPerforming = function () { return this.perfActive; };
+  PadiPet.prototype.performanceMove = function () {
+    if (!this.performance || !this.performance.dance || !Music) return null;
+    return Music.dancePoseAt(this.performance.dance,
+      Math.max(0, this.perfBeat)).move;
   };
   /* Day 2: movement modes + walking. */
   PadiPet.prototype.setMovement = function (mode) {
@@ -1304,7 +1351,7 @@
      stays mostly to camera; arrival -> idle pause -> next stroll. */
   PadiPet.prototype._updateLocomotion = function (dt) {
     var preset = Anim.movementPreset(this.movement);
-    var busy = !!this.action;
+    var busy = !!this.action || !!this.performance;
     if (!this.target && !busy && this.movement !== "stay") {
       if (this.idleTimer > 0) this.idleTimer -= dt;
       else if (this.pauseTimer > 0) this.pauseTimer -= dt;
@@ -1447,6 +1494,10 @@
       this._mouthSmooth *= 0.7;
     }
     if (act && act.name === "sing") mouthOpenAmt = 0.7 + Math.abs(Math.sin(t * 6.5)) * 1;
+    if (this.perfActive && this.performance && this.performance.sing &&
+        this.mouthLevel == null)
+      mouthOpenAmt = Math.max(mouthOpenAmt,
+        0.55 + Math.abs(Math.sin(Math.max(0, this.perfBeat) * Math.PI)) * 0.75);
     if (act && act.name === "laugh") mouthOpenAmt = 1.1;
     if (act && act.name === "eat") mouthOpenAmt = Math.abs(Math.sin(t * 7)) * 0.8;
 
@@ -1471,6 +1522,56 @@
       }
     }
 
+    /* ---- Day 7 performance pose: choreography on the beat ---- */
+    this.perfWeight = Anim.damp(this.perfWeight,
+      this.perfActive ? 1 : 0, 5.5, dt);
+    if (this.performance && this.perfWeight > 0.015 && Music) {
+      var perf = this.performance;
+      var beatNow = Math.max(0, this.perfBeat);
+      var dpose = perf.dance ? Music.dancePoseAt(perf.dance, beatNow)
+                             : Music.singPoseAt(beatNow);
+      var amp = this.reducedMotion ? 0.45 : 1;
+      var basePerf = this._snapshotPose();
+      this.body.rotation.z = dpose.roll * amp;
+      this.body.rotation.x = dpose.lean * amp;
+      this.body.position.y += (dpose.bounce + dpose.hop) * amp;
+      var spinAngle = ((dpose.spinTurns % 1) + 1) % 1 * Math.PI * 2;
+      if (spinAngle > Math.PI) spinAngle -= Math.PI * 2;
+      this.root.rotation.y = this.heading +
+        (this.reducedMotion ? 0 : spinAngle);
+      this.arms[0].rotation.z = dpose.armL;
+      this.arms[1].rotation.z = dpose.armR;
+      this.arms[0].rotation.x = dpose.armLX;
+      this.arms[1].rotation.x = dpose.armRX;
+      if (dpose.wave) { /* waving paw wiggles inside its beat */
+        var wig = Math.sin(beatNow * Math.PI * 4) * 0.4;
+        if (dpose.wave > 0) this.arms[1].rotation.z += wig;
+        else this.arms[0].rotation.z -= wig;
+      }
+      if (dpose.shimmy && !this.reducedMotion) {
+        this.body.rotation.z += Math.sin(t * 26) * 0.07;
+        this.head.rotation.z += Math.sin(t * 26 + 1) * 0.06;
+      }
+      this.legs[0].rotation.x = dpose.legL * amp;
+      this.legs[1].rotation.x = dpose.legR * amp;
+      this.head.rotation.z += dpose.headTilt * amp;
+      this.head.rotation.x += dpose.headPitch * amp;
+      this.tail.rotation.y = Math.sin(beatNow * Math.PI * 2) * 0.65;
+      if (perf.sing && !perf.dance) {
+        /* mic paw stays up while singing without dancing */
+        this.arms[1].rotation.z = 1.15; this.arms[1].rotation.x = -0.85;
+      }
+      this._blendPose(basePerf, this.perfWeight);
+      /* a note floats up on every beat of the song */
+      var beatInt = Math.floor(beatNow);
+      if (this.perfActive && perf.sing && beatInt !== this._perfLastBeat) {
+        this._perfLastBeat = beatInt;
+        this._spawnNote();
+      }
+    } else if (this.performance && !this.perfActive) {
+      this.performance = null; /* pose fully melted back to idle */
+    }
+
     /* ---- squash & stretch + secondary motion springs ---- */
     var rootY = this.root.position.y;
     var vy = dt > 0 ? (rootY - this.prevRootY) / dt : 0;
@@ -1490,6 +1591,8 @@
       Anim.stretchFromVelocity(this.velY, this.reducedMotion ? 0.3 : 1) : 1;
     if (act && act.name === "dance")
       squashTarget += Math.abs(Math.sin(act.t * 6.2)) * -0.045; /* beat squash */
+    if (this.perfActive && this.performance && this.performance.dance)
+      squashTarget += Math.pow(1 - (Math.max(0, this.perfBeat) % 1), 2) * -0.05;
     Anim.springStep(this.squash, squashTarget, 150, 9.2, dt);
     this.squash.x = Anim.clamp(this.squash.x, 0.68, 1.32);
     var sy = this.squash.x, sxz = Anim.squashXZ(sy);

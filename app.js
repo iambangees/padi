@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -9,7 +9,7 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null,
+    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null,
     chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -20,11 +20,13 @@
     state.games = Games.normaliseRecords(state.games);
     state.memory = Brain.normaliseMemory(state.memory);
     state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
+    state.music = Music.normaliseMusic(state.music);
   } catch (e) {
     state = Object.assign({}, DEFAULTS);
     state.games = Games.normaliseRecords(null);
     state.memory = Brain.normaliseMemory(null);
     state.shop = Shop.normaliseShop(null, state.outfit, state.room);
+    state.music = Music.normaliseMusic(null);
   }
   state.room = state.shop.room;
 
@@ -166,6 +168,15 @@
 
   function doAction(action, opts) {
     opts = opts || {};
+    if (action === "sing" || action === "dance") {
+      startPerformance(action === "sing"
+        ? { mode: state.music.mode === "dance" ? "both" : state.music.mode }
+        : { mode: "dance" });
+      if (!opts.noXp) gainXp(6, 2);
+      renderMeters(); save();
+      return;
+    }
+    if (perf) stopPerformance({ silent: true });
     pet.play(action);
     if (ACTION_SFX[action]) SFX[ACTION_SFX[action]]();
     if (action === "sleep" || action === "rest") {
@@ -210,7 +221,8 @@
         sleep: state.pidgin ? "Make I sleep small..." : "Nap time..."
       };
       doAction(action);
-      if (lines[action]) say(lines[action], action === "sing" ? false : true);
+      if (action !== "sing" && action !== "dance" && lines[action])
+        say(lines[action], true);
     });
   });
   $("btnJoke").addEventListener("click", function () { handleChat("tell me a joke", true); });
@@ -228,6 +240,7 @@
     this.innerHTML = Icons.icon(state.sound ? "volume" : "volumeOff", 20);
     this.setAttribute("aria-pressed", String(state.sound));
     if (!state.sound && "speechSynthesis" in window) speechSynthesis.cancel();
+    if (perfMaster) perfMaster.gain.value = state.sound ? 0.9 : 0;
     save();
   });
 
@@ -240,7 +253,7 @@
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
     "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
     "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
-    "Dance", "Open the shop", "What can you do?"];
+    "Dance", "Sing a song", "Dance party", "Open the shop", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -249,6 +262,18 @@
   });
   function handleChat(text, silentUser) {
     if (!silentUser) addMsg(text, "me");
+    /* Day 7 music requests ("sing the lullaby", "stop the music") start
+       or stop a real performance. */
+    if (!state.chatPending) {
+      var musicReq = Music.parseMusicRequest(text);
+      if (musicReq) {
+        var musicReply = handleMusicRequest(musicReq);
+        say(musicReply, false);
+        gainXp(5, 2);
+        renderMeters(); save();
+        return { text: musicReply, music: musicReq };
+      }
+    }
     /* Day 6 shop requests ("wear the crown", "go to the beach") are
        handled here so they can actually dress him / move rooms. */
     if (!state.chatPending) {
@@ -693,6 +718,630 @@
   renderEmotion(pet.expression());
 
 
+  /* ---------- sing-along studio (Day 7) ----------
+     Original songs + choreographed dances, generated live with WebAudio:
+     melody with vibrato/formant shaping, chords, bass, kick/clap/hat.
+     The audio clock drives karaoke lyrics, the 3D choreography, beat
+     dots and tap-the-beat judging, so everything stays in sync. */
+  var perf = null;
+  var perfMaster = null, perfVoiceBus = null, perfAnalyser = null,
+    perfEchoSend = null, noiseBuf = null;
+  var MOVE_LABELS = { bounce: "Bounce", swayL: "Sway left", swayR: "Sway right",
+    clap: "Clap", waveL: "Wave left paw", waveR: "Wave right paw",
+    spin: "Spin", hop: "Hop", stepL: "Step left", stepR: "Step right",
+    point: "Point", bow: "Take a bow", robotL: "Robot left",
+    robotR: "Robot right", shimmy: "Shimmy", glideL: "Glide left",
+    glideR: "Glide right", sing: "Sing" };
+
+  function perfGraph(ctx) {
+    if (perfMaster) return;
+    perfMaster = ctx.createGain();
+    perfMaster.gain.value = state.sound ? 0.9 : 0;
+    perfMaster.connect(ctx.destination);
+    perfAnalyser = ctx.createAnalyser();
+    perfAnalyser.fftSize = 512;
+    perfVoiceBus = ctx.createGain();
+    perfVoiceBus.connect(perfAnalyser);
+    perfAnalyser.connect(perfMaster);
+    /* echo hall: feedback delay fed from the voice bus */
+    var delay = ctx.createDelay(1); delay.delayTime.value = 0.27;
+    var fb = ctx.createGain(); fb.gain.value = 0.34;
+    var damp = ctx.createBiquadFilter(); damp.type = "lowpass";
+    damp.frequency.value = 2200;
+    perfEchoSend = ctx.createGain(); perfEchoSend.gain.value = 0;
+    perfVoiceBus.connect(perfEchoSend);
+    perfEchoSend.connect(delay); delay.connect(damp); damp.connect(fb);
+    fb.connect(delay); delay.connect(perfMaster);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    var data = noiseBuf.getChannelData(0);
+    for (var i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  function noiseHit(ctx, t, dur, filterType, freq, q, gainVal) {
+    var src = ctx.createBufferSource(); src.buffer = noiseBuf;
+    src.loop = true;
+    var f = ctx.createBiquadFilter(); f.type = filterType;
+    f.frequency.value = freq; f.Q.value = q;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(gainVal, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f); f.connect(g); g.connect(perfMaster);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+  function scheduleEvent(ctx, ev, t, spb) {
+    var voice = Music.voiceById(state.music.voice);
+    if (ev.type === "note") {
+      var freq = Music.midiToFreq(ev.midi + voice.octave);
+      var dur = Math.max(0.14, ev.dur * spb * 0.94);
+      var osc = ctx.createOscillator(); osc.type = voice.wave;
+      osc.frequency.value = freq;
+      if (voice.vibrato) {
+        var lfo = ctx.createOscillator(); lfo.frequency.value = 5.6;
+        var lfoGain = ctx.createGain(); lfoGain.gain.value = 0;
+        lfoGain.gain.setValueAtTime(0, t);
+        lfoGain.gain.linearRampToValueAtTime(freq * voice.vibrato, t + Math.min(0.35, dur));
+        lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+        lfo.start(t); lfo.stop(t + dur + 0.05);
+      }
+      var formant = ctx.createBiquadFilter(); formant.type = "peaking";
+      formant.frequency.value = voice.octave > 0 ? 1400 : 900;
+      formant.Q.value = 0.9; formant.gain.value = 5;
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.21, t + 0.035);
+      g.gain.setValueAtTime(0.21, Math.max(t + 0.04, t + dur - 0.07));
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(formant); formant.connect(g); g.connect(perfVoiceBus);
+      osc.start(t); osc.stop(t + dur + 0.05);
+      if (voice.robot) { /* detuned fifth shadow = beep-boop sheen */
+        var osc2 = ctx.createOscillator(); osc2.type = "square";
+        osc2.frequency.value = freq * 1.5;
+        var g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.0001, t);
+        g2.gain.exponentialRampToValueAtTime(0.05, t + 0.03);
+        g2.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc2.connect(g2); g2.connect(perfVoiceBus);
+        osc2.start(t); osc2.stop(t + dur + 0.05);
+      }
+    } else if (ev.type === "chord") {
+      ev.midis.forEach(function (midi) {
+        var o = ctx.createOscillator(); o.type = "triangle";
+        o.frequency.value = Music.midiToFreq(midi + 12);
+        var lp = ctx.createBiquadFilter(); lp.type = "lowpass";
+        lp.frequency.value = 1500;
+        var cg = ctx.createGain();
+        var cdur = ev.dur * spb;
+        cg.gain.setValueAtTime(0.0001, t);
+        cg.gain.exponentialRampToValueAtTime(0.05, t + 0.09);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + cdur);
+        o.connect(lp); lp.connect(cg); cg.connect(perfMaster);
+        o.start(t); o.stop(t + cdur + 0.05);
+      });
+    } else if (ev.type === "bass") {
+      var bo = ctx.createOscillator(); bo.type = "sine";
+      bo.frequency.value = Music.midiToFreq(ev.midi);
+      var bg = ctx.createGain();
+      var bdur = ev.dur * spb;
+      bg.gain.setValueAtTime(0.0001, t);
+      bg.gain.exponentialRampToValueAtTime(0.17, t + 0.025);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + bdur);
+      bo.connect(bg); bg.connect(perfMaster);
+      bo.start(t); bo.stop(t + bdur + 0.05);
+    } else if (ev.type === "kick") {
+      var ko = ctx.createOscillator(); ko.type = "sine";
+      ko.frequency.setValueAtTime(155, t);
+      ko.frequency.exponentialRampToValueAtTime(46, t + 0.2);
+      var kg = ctx.createGain();
+      kg.gain.setValueAtTime(0.5, t);
+      kg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      ko.connect(kg); kg.connect(perfMaster);
+      ko.start(t); ko.stop(t + 0.26);
+    } else if (ev.type === "clap") {
+      noiseHit(ctx, t, 0.16, "bandpass", 1700, 1.1, 0.16);
+      noiseHit(ctx, t + 0.035, 0.2, "bandpass", 1500, 1.1, 0.1);
+    } else if (ev.type === "hat") {
+      noiseHit(ctx, t, ev.accent ? 0.09 : 0.045, "highpass", 7200, 0.7,
+        ev.accent ? 0.075 : 0.04);
+    }
+  }
+
+  function perfTitle(p) {
+    if (p.mode === "dance") return p.dance.name;
+    if (p.mode === "sing") return p.song.name;
+    return p.song.name + " + " + p.dance.name;
+  }
+  function buildKaraoke(p) {
+    var wrap = $("karaoke"); wrap.innerHTML = "";
+    if (p.mode === "dance") {
+      var d = document.createElement("div");
+      d.className = "k-line current"; d.id = "danceMoveLine";
+      d.textContent = "Get ready to copy the moves";
+      wrap.appendChild(d);
+      return;
+    }
+    p.song.lines.forEach(function (line, lineIdx) {
+      var div = document.createElement("div");
+      div.className = "k-line"; div.setAttribute("data-line", lineIdx);
+      var at = lineIdx * Music.BEATS_PER_LINE;
+      line.forEach(function (n) {
+        var span = document.createElement("span");
+        span.className = "k-syl";
+        span.setAttribute("data-beat", at);
+        span.textContent = n[2];
+        div.appendChild(span);
+        at += n[1];
+      });
+      wrap.appendChild(div);
+    });
+  }
+  function startPerformance(opts) {
+    opts = opts || {};
+    var mode = opts.mode || state.music.mode;
+    var song = Music.songById(opts.songId || state.music.song) || Music.SONGS[0];
+    var dance = Music.danceById(opts.danceId || state.music.dance) || Music.DANCES[0];
+    if (mode !== "dance" && state.level < song.level) {
+      toast(song.name + " unlocks at level " + song.level + ". Feed, play and chat to grow.");
+      pet.play("sad"); return false;
+    }
+    if (mode !== "sing" && state.level < dance.level) {
+      toast(dance.name + " unlocks at level " + dance.level + ". Feed, play and chat to grow.");
+      pet.play("sad"); return false;
+    }
+    if (perf) stopPerformance({ silent: true, noReward: true });
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    state.music.song = song.id; state.music.dance = dance.id;
+    state.music.mode = mode; save();
+    var bpm = (mode === "dance" ? dance.bpm : song.bpm) * state.music.tempo / 100;
+    var spb = 60 / bpm;
+    var backing = Music.backingById(state.music.backing);
+    var events = (mode === "dance" ? Music.buildDanceSchedule(dance)
+      : Music.buildSongSchedule(song, mode)).filter(function (ev) {
+        if (ev.type === "note") return true;
+        if (ev.type === "chord") return backing.chords;
+        if (ev.type === "bass") return backing.bass;
+        return backing.drums;
+      });
+    var ctx = ac(); perfGraph(ctx);
+    if (ctx.state === "suspended") ctx.resume();
+    perfMaster.gain.value = state.sound ? 0.9 : 0;
+    perfEchoSend.gain.value =
+      Music.voiceById(state.music.voice).echo && mode !== "dance" ? 0.5 : 0;
+    var countIn = 4;
+    var startTime = ctx.currentTime + 0.18 + countIn * spb;
+    perf = { ctx: ctx, mode: mode, song: song, dance: dance, bpm: bpm, spb: spb,
+      events: events, idx: 0, startTime: startTime, countIn: countIn,
+      totalBeats: mode === "dance" ? Music.danceTotalBeats()
+        : Music.totalBeats(song),
+      notes: events.filter(function (e) { return e.type === "note"; }),
+      paused: false, hits: 0, taps: 0, combo: 0, bestCombo: 0, score: 0,
+      lastTapBeat: -999, lastLine: -1, lastBeatInt: -999, finished: false,
+      interval: null, raf: null };
+    /* count-in clicks so the first beat is easy to catch */
+    for (var ci = 0; ci < countIn; ci++) {
+      var ct = startTime - (countIn - ci) * spb;
+      noiseHit(ctx, ct, 0.07, "highpass", 6000, 0.7, ci === countIn - 1 ? 0.14 : 0.07);
+    }
+    pet.startPerformance({ sing: mode !== "dance",
+      danceId: mode === "sing" ? null : dance.id,
+      expression: mode === "dance" ? "playful" : song.expression });
+    pet.setPerformanceBeat(-countIn);
+    $("nowPlaying").hidden = false;
+    $("npTitle").innerHTML = Icons.icon(mode === "dance" ? dance.icon : song.icon, 19) +
+      "<span></span>";
+    $("npTitle").children[1].textContent = perfTitle(perf);
+    $("lyricStrip").hidden = false;
+    $("lyricStrip").textContent = "Ready...";
+    $("comboText").textContent = "Tap the beat!";
+    $("tapJudge").textContent = "Every beat counts. Perfect taps build your combo.";
+    setPauseButton(false);
+    buildKaraoke(perf);
+    renderMusic();
+    perf.interval = setInterval(scheduleAhead, 90);
+    scheduleAhead();
+    perf.raf = requestAnimationFrame(perfTick);
+    if (opts.announce !== false)
+      say((mode === "dance" ? dance.name + "! Copy my moves!"
+        : song.name + "! Sing along with me!"), false);
+    return true;
+  }
+  function scheduleAhead() {
+    if (!perf || perf.paused) return;
+    var ctx = perf.ctx;
+    var horizon = ctx.currentTime + 0.3;
+    while (perf.idx < perf.events.length) {
+      var ev = perf.events[perf.idx];
+      var t = perf.startTime + ev.beat * perf.spb;
+      if (t > horizon) break;
+      scheduleEvent(ctx, ev, Math.max(t, ctx.currentTime + 0.01), perf.spb);
+      perf.idx++;
+    }
+  }
+  function perfBeatNow() {
+    if (!perf) return 0;
+    return (perf.ctx.currentTime - perf.startTime) / perf.spb;
+  }
+  var analyserData = null;
+  function perfTick() {
+    if (!perf) return;
+    perf.raf = requestAnimationFrame(perfTick);
+    var beat = perfBeatNow();
+    pet.setPerformanceBeat(beat);
+    var beatInt = Math.floor(beat);
+    /* beat dots (count-in beats light up too) */
+    var dot = ((beatInt % 4) + 4) % 4;
+    var dots = $("beatDots").children;
+    for (var i = 0; i < dots.length; i++)
+      dots[i].className = i === dot && beat > -perf.countIn ? "on" : "";
+    $("npProgress").style.width =
+      Math.max(0, Math.min(100, beat / perf.totalBeats * 100)) + "%";
+    if (beat < 0) {
+      $("lyricStrip").textContent = "Ready... " + Math.ceil(-beat);
+    } else if (perf.mode === "dance") {
+      if (beatInt !== perf.lastBeatInt) {
+        perf.lastBeatInt = beatInt;
+        var mv = pet.performanceMove();
+        var label = MOVE_LABELS[mv] || "Dance";
+        var line = $("danceMoveLine");
+        if (line) line.textContent = label + "!";
+        $("lyricStrip").textContent = perf.dance.name + " — " + label;
+      }
+    } else {
+      var lineIdx = Music.lineAtBeat(perf.song, beat);
+      if (lineIdx !== perf.lastLine) {
+        perf.lastLine = lineIdx;
+        var lines = $("karaoke").children;
+        for (var li = 0; li < lines.length; li++) {
+          lines[li].className = "k-line" +
+            (li === lineIdx ? " current" : li < lineIdx ? " done" : "");
+        }
+        $("lyricStrip").textContent = Music.lineText(perf.song, lineIdx);
+      }
+      var syls = $("karaoke").querySelectorAll(".k-syl");
+      syls.forEach(function (span) {
+        span.classList.toggle("sung",
+          parseFloat(span.getAttribute("data-beat")) <= beat);
+      });
+      /* lip-sync: real voice level, with a note envelope underneath so
+         the mouth still moves when sound is off */
+      var level = 0.06;
+      if (perfAnalyser && state.sound) {
+        if (!analyserData) analyserData = new Uint8Array(perfAnalyser.fftSize);
+        perfAnalyser.getByteTimeDomainData(analyserData);
+        var sum = 0;
+        for (var s2 = 0; s2 < analyserData.length; s2++) {
+          var v = (analyserData[s2] - 128) / 128;
+          sum += v * v;
+        }
+        level = Math.max(level, Math.sqrt(sum / analyserData.length) * 3.4);
+      }
+      for (var ni = 0; ni < perf.notes.length; ni++) {
+        var n = perf.notes[ni];
+        if (beat >= n.beat && beat <= n.beat + n.dur) {
+          level = Math.max(level, 0.8);
+          break;
+        }
+      }
+      pet.setMouthLevel(Math.min(1.3, level));
+    }
+    if (beat >= perf.totalBeats + 0.8) finishPerformance();
+  }
+  function setPauseButton(paused) {
+    $("btnPerfPause").innerHTML =
+      Icons.icon(paused ? "play" : "pause", 17) + (paused ? " Resume" : " Pause");
+  }
+  function pausePerformance() {
+    if (!perf) return;
+    var ctx = perf.ctx;
+    if (perf.paused) {
+      perf.paused = false; ctx.resume(); setPauseButton(false);
+    } else {
+      perf.paused = true; ctx.suspend(); setPauseButton(true);
+    }
+  }
+  function cleanupPerformance() {
+    if (!perf) return;
+    clearInterval(perf.interval);
+    if (perf.raf) cancelAnimationFrame(perf.raf);
+    if (perf.ctx.state === "suspended") perf.ctx.resume();
+    pet.stopPerformance();
+    $("nowPlaying").hidden = true;
+    $("lyricStrip").hidden = true;
+    perf = null;
+  }
+  function payPerformance(p, frac, completed, silent) {
+    var reward = Music.rewardFor({ mode: p.mode, frac: frac,
+      completed: completed, hits: p.hits, bestCombo: p.bestCombo });
+    state.music = Music.recordPerformance(state.music, {
+      mode: p.mode, songId: p.mode !== "dance" ? p.song.id : null,
+      danceId: p.mode !== "sing" ? p.dance.id : null,
+      hits: p.hits, bestCombo: p.bestCombo }, reward);
+    state.coins += reward.coins;
+    state.meters.happiness = Brain.clamp(state.meters.happiness +
+      (completed ? 7 : 3));
+    if (p.mode !== "sing")
+      state.meters.energy = Brain.clamp(state.meters.energy - 4);
+    renderMeters(); renderMusic(); save();
+    if (reward.xp) gainXp(reward.xp, 0);
+    return reward;
+  }
+  function finishPerformance() {
+    if (!perf || perf.finished) return;
+    perf.finished = true;
+    var p = perf;
+    cleanupPerformance();
+    var reward = payPerformance(p, 1, true, false);
+    pet.play("happy");
+    pet.setExpression("proud", 4.5);
+    SFX.chime();
+    var comboLine = p.bestCombo >= 8
+      ? " Best combo x" + p.bestCombo + "!" : "";
+    say(state.pidgin
+      ? "Na show be that!" + comboLine + " We earn " + reward.coins + " coins."
+      : "What a show!" + comboLine + " We earned " + reward.coins + " coins.",
+      false);
+    toast(perfTitle(p) + " complete: +" + reward.coins + " coins, +" +
+      reward.xp + " XP");
+  }
+  function stopPerformance(opts) {
+    opts = opts || {};
+    if (!perf) return false;
+    var p = perf;
+    var frac = Math.max(0, Math.min(1, perfBeatNow() / p.totalBeats));
+    cleanupPerformance();
+    if (!opts.noReward && frac >= 0.4) {
+      var reward = payPerformance(p, frac, false, opts.silent);
+      if (!opts.silent)
+        toast("Show stopped: +" + reward.coins + " coins, +" + reward.xp + " XP");
+    } else {
+      renderMusic();
+    }
+    if (!opts.silent)
+      say(state.pidgin ? "Okay, show don stop. We go run am again!"
+        : "Okay, show stopped. Encore later!", false);
+    return true;
+  }
+  function tapBeat() {
+    if (!perf || perf.paused) return;
+    var beat = perfBeatNow();
+    if (beat < -0.25) return;
+    var nearest = Math.round(beat);
+    if (nearest === perf.lastTapBeat) return;
+    perf.lastTapBeat = nearest;
+    var judged = Music.judgeTap((beat - nearest) * perf.spb);
+    perf.taps++;
+    if (judged.hit) {
+      perf.hits++; perf.combo++;
+      perf.bestCombo = Math.max(perf.bestCombo, perf.combo);
+      perf.score += judged.points + Math.min(50, perf.combo * 2);
+      tone(520 + Math.min(perf.combo, 16) * 28, 700 + perf.combo * 28,
+        0.09, "triangle", 0.07);
+    } else {
+      perf.combo = 0;
+      tone(190, 130, 0.14, "sine", 0.06);
+    }
+    $("tapJudge").textContent = judged.label + "! Score " + perf.score +
+      (perf.combo > 1 ? " · combo x" + perf.combo : "");
+    $("comboText").textContent = perf.combo > 1
+      ? "Combo x" + perf.combo : "Tap the beat!";
+    var pad = $("tapPad");
+    pad.classList.remove("judge-perfect", "judge-miss");
+    void pad.offsetWidth;
+    pad.classList.add(judged.label === "Perfect" ? "judge-perfect"
+      : judged.hit ? "judge-perfect" : "judge-miss");
+    setTimeout(function () {
+      pad.classList.remove("judge-perfect", "judge-miss");
+    }, 220);
+  }
+  $("tapPad").addEventListener("pointerdown", function (e) {
+    e.preventDefault(); tapBeat();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!perf || e.code !== "Space") return;
+    var tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
+    e.preventDefault(); tapBeat();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && perf && !perf.paused) pausePerformance();
+  });
+  $("btnPerfPause").addEventListener("click", pausePerformance);
+  $("btnPerfStop").addEventListener("click", function () { stopPerformance({}); });
+  $("btnPerform").addEventListener("click", function () {
+    startPerformance({});
+  });
+  $("btnSurpriseSong").addEventListener("click", function () {
+    var songs = Music.SONGS.filter(function (s) { return state.level >= s.level; });
+    var dances = Music.DANCES.filter(function (d) { return state.level >= d.level; });
+    startPerformance({
+      mode: "both",
+      songId: songs[Math.floor(Math.random() * songs.length)].id,
+      danceId: dances[Math.floor(Math.random() * dances.length)].id });
+  });
+  $("btnMusic").addEventListener("click", function () {
+    switchPanel("music");
+    $("panel-music").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("tempoSlider").addEventListener("input", function () {
+    state.music.tempo = parseInt(this.value, 10);
+    $("tempoOut").textContent = state.music.tempo + "%";
+    save(); renderPerfSummary();
+  });
+
+  function renderPerfSummary() {
+    var song = Music.songById(state.music.song);
+    var dance = Music.danceById(state.music.dance);
+    var mode = state.music.mode;
+    var bpm = Math.round((mode === "dance" ? dance.bpm : song.bpm) *
+      state.music.tempo / 100);
+    $("perfSummary").textContent =
+      (mode === "dance" ? dance.name : mode === "sing" ? song.name
+        : song.name + " with the " + dance.name) +
+      " · " + Music.voiceById(state.music.voice).name + " voice · " +
+      Music.backingById(state.music.backing).name + " · " + bpm + " BPM";
+  }
+  function musicCard(item, kind) {
+    var locked = state.level < item.level;
+    var selected = kind === "song"
+      ? state.music.song === item.id : state.music.dance === item.id;
+    var plays = state.music.plays[item.id] || 0;
+    var b = document.createElement("button");
+    b.className = "song-card" + (selected ? " selected" : "") +
+      (locked ? " locked" : "");
+    b.type = "button";
+    b.setAttribute("data-" + kind, item.id);
+    b.setAttribute("aria-pressed", String(selected));
+    b.innerHTML = '<span class="shop-ico">' + Icons.icon(item.icon, 25) +
+      "</span><b></b><span class=\"desc\"></span><span class=\"meta\"></span>";
+    b.children[1].textContent = item.name;
+    b.children[2].textContent = item.desc;
+    b.children[3].innerHTML = Icons.icon(locked ? "lock" : "timer", 14) +
+      "<span></span>";
+    b.children[3].children[1].textContent = locked
+      ? "Unlocks at level " + item.level
+      : item.bpm + " BPM" + (plays ? " · played " + plays + "x" : "");
+    b.addEventListener("click", function () {
+      if (locked) {
+        toast(item.name + " unlocks at level " + item.level +
+          ". Feed, play and chat to grow.");
+        pet.play("sad"); return;
+      }
+      if (kind === "song") {
+        state.music.song = item.id;
+        if (state.music.mode === "dance") state.music.mode = "both";
+        /* little preview: first line of the melody */
+        if (!perf) {
+          var spb = 60 / item.bpm, at = 0;
+          item.lines[0].forEach(function (n) {
+            tone(Music.midiToFreq(item.root +
+              Music.degreeToSemitone(n[0])), Music.midiToFreq(item.root +
+              Music.degreeToSemitone(n[0])), n[1] * spb * 0.9,
+              "triangle", 0.09, at);
+            at += n[1] * spb;
+          });
+          pet.setExpression(item.expression, 3);
+        }
+      } else {
+        state.music.dance = item.id;
+        if (state.music.mode === "sing") state.music.mode = "both";
+        if (!perf) { pet.play("dance"); SFX.dance(); }
+      }
+      save(); renderMusic();
+    });
+    return b;
+  }
+  function renderMusic() {
+    var rec = state.music;
+    var stats = $("musicStats"); stats.innerHTML = "";
+    [["disc", rec.performances + (rec.performances === 1 ? " show" : " shows")],
+     ["music", rec.songsSung + (rec.songsSung === 1 ? " song" : " songs")],
+     ["flame", "best combo x" + rec.bestCombo]].forEach(function (pair) {
+      var wrap = document.createElement("span");
+      wrap.innerHTML = hudPill(pair[0], pair[1], false);
+      wrap.firstChild.children[1].textContent = pair[1];
+      stats.appendChild(wrap.firstChild);
+    });
+    var modeRow = $("modeRow"); modeRow.innerHTML = "";
+    Music.MODES.forEach(function (m) {
+      var b = document.createElement("button");
+      b.className = "chip" + (rec.mode === m.id ? " selected" : "");
+      b.type = "button"; b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(rec.mode === m.id));
+      b.setAttribute("data-mode", m.id);
+      b.innerHTML = Icons.icon(m.icon, 15) + "<span></span>";
+      b.children[1].textContent = m.name;
+      b.addEventListener("click", function () {
+        state.music.mode = m.id; save(); SFX.pop(); renderMusic();
+      });
+      modeRow.appendChild(b);
+    });
+    var songGrid = $("songGrid"); songGrid.innerHTML = "";
+    Music.SONGS.forEach(function (s) { songGrid.appendChild(musicCard(s, "song")); });
+    var danceGrid = $("danceGrid"); danceGrid.innerHTML = "";
+    Music.DANCES.forEach(function (d) { danceGrid.appendChild(musicCard(d, "dance")); });
+    var voiceGrid = $("singVoiceGrid"); voiceGrid.innerHTML = "";
+    Music.VOICES.forEach(function (v) {
+      var b = document.createElement("button");
+      b.className = "voice-style" + (rec.voice === v.id ? " selected" : "");
+      b.type = "button"; b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(rec.voice === v.id));
+      b.setAttribute("data-sing-voice", v.id);
+      b.innerHTML = Icons.icon(v.icon, 22) + "<b></b><span></span>";
+      b.children[1].textContent = v.name;
+      b.children[2].textContent = v.desc;
+      b.addEventListener("click", function () {
+        state.music.voice = v.id; save(); renderMusic();
+        if (!perf) [0, 2, 4].forEach(function (deg, i) {
+          tone(Music.midiToFreq(60 + Music.degreeToSemitone(deg) + v.octave),
+            Music.midiToFreq(60 + Music.degreeToSemitone(deg) + v.octave),
+            0.22, v.wave, 0.08, i * 0.16);
+        });
+      });
+      voiceGrid.appendChild(b);
+    });
+    var backingGrid = $("backingGrid"); backingGrid.innerHTML = "";
+    Music.BACKINGS.forEach(function (bk) {
+      var b = document.createElement("button");
+      b.className = "voice-style" + (rec.backing === bk.id ? " selected" : "");
+      b.type = "button"; b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(rec.backing === bk.id));
+      b.setAttribute("data-backing", bk.id);
+      b.innerHTML = Icons.icon(bk.icon, 22) + "<b></b><span></span>";
+      b.children[1].textContent = bk.name;
+      b.children[2].textContent = bk.desc;
+      b.addEventListener("click", function () {
+        state.music.backing = bk.id; save(); SFX.pop(); renderMusic();
+      });
+      backingGrid.appendChild(b);
+    });
+    $("tempoSlider").value = rec.tempo;
+    $("tempoOut").textContent = rec.tempo + "%";
+    renderPerfSummary();
+  }
+
+  /* Chat music requests, answered with a real performance. */
+  function handleMusicRequest(req) {
+    var pidgin = state.pidgin;
+    if (req.type === "stop") {
+      if (perf) { stopPerformance({ silent: true }); }
+      return pidgin ? "Okay, music don stop. My throat dey rest small."
+        : "Okay, music stopped. My throat is resting.";
+    }
+    if (req.type === "list" || req.type === "open") {
+      switchPanel("music");
+      $("panel-music").scrollIntoView({ behavior: "smooth", block: "start" });
+      var names = Music.SONGS.map(function (s) { return s.name; }).join(", ");
+      return pidgin
+        ? "Na my songs be this: " + names + ". Pick one, or just say sing!"
+        : "My songs: " + names + ". Pick one in the Music tab, or just say sing!";
+    }
+    if (req.type === "song") {
+      var song = req.id ? Music.songById(req.id)
+        : Music.songById(state.music.song);
+      if (state.level < song.level)
+        return pidgin
+          ? song.name + " go unlock for level " + song.level + ". Make we grow first!"
+          : song.name + " unlocks at level " + song.level + ". Let us grow first!";
+      var mode = state.music.mode === "dance" ? "both" : state.music.mode;
+      startPerformance({ mode: mode, songId: song.id, announce: false });
+      return pidgin ? "Oya! " + song.name + " — sing along with me, tap the beat!"
+        : "Here we go: " + song.name + ". Sing along and tap the beat!";
+    }
+    if (req.type === "dance") {
+      var dance = req.id ? Music.danceById(req.id)
+        : Music.danceById(state.music.dance);
+      if (state.level < dance.level)
+        return pidgin
+          ? dance.name + " go unlock for level " + dance.level + ". Make we grow first!"
+          : dance.name + " unlocks at level " + dance.level + ". Let us grow first!";
+      startPerformance({ mode: "dance", danceId: dance.id, announce: false });
+      return pidgin ? "Gbese! " + dance.name + " — copy my moves!"
+        : dance.name + " time. Copy my moves!";
+    }
+    /* both */
+    startPerformance({ mode: "both", announce: false });
+    return pidgin ? "Full show! Sing plus dance — tap the beat make combo grow!"
+      : "Full show: singing and dancing. Tap the beat to grow your combo!";
+  }
+
   /* ---------- mini-games (Day 4) ---------- */
   var currentGame = null, gameFinished = false;
   var gameTimers = [], catchRaf = null, memoryClock = null;
@@ -708,7 +1357,7 @@
       t.classList.toggle("selected", on);
       t.setAttribute("aria-selected", String(on));
     });
-    ["chat", "feed", "tricks", "games", "style"].forEach(function (p) {
+    ["chat", "feed", "tricks", "music", "games", "style"].forEach(function (p) {
       $("panel-" + p).hidden = p !== name;
     });
   }
@@ -1582,7 +2231,7 @@
   }, 60000);
 
   /* ---------- first hello ---------- */
-  renderMeters(); renderTricks(); save();
+  renderMeters(); renderTricks(); renderMusic(); save();
   var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
   if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
@@ -1591,13 +2240,22 @@
   if (callback) greet += " " + callback;
   setTimeout(function () {
     say(greet, false);
-    pet.play("wave");
+    if (!perf) pet.play("wave");
   }, 450);
   window.__padi.handleChat = handleChat;
   window.__padi.voice = Voice;
   window.__padi.face = Face;
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
+  window.__padi.music = { api: Music, start: startPerformance,
+    stop: stopPerformance, tapBeat: tapBeat, renderMusic: renderMusic,
+    snapshot: function () {
+      return perf ? { mode: perf.mode, song: perf.song.id,
+        dance: perf.dance.id, beat: perfBeatNow(),
+        totalBeats: perf.totalBeats, hits: perf.hits, taps: perf.taps,
+        combo: perf.combo, bestCombo: perf.bestCombo, score: perf.score,
+        paused: perf.paused } : null;
+    } };
   window.__padi.shop = { api: Shop, renderShop: renderShop, buyItem: buyItem,
     equipItem: equipItem, previewItem: previewItem,
     previewId: function () { return preview && preview.id; } };

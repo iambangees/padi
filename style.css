@@ -87,7 +87,7 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
 .btn-secondary{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.16)}
 .btn-ghost{background:transparent;color:var(--teal);border:1px dashed rgba(79,224,192,.5)}
 .btn-primary:active,.btn-secondary:active{transform:scale(.96)}
-.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-top:14px;
+.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-top:14px;
   background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:6px}
 .tab{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 4px;border:0;
   border-radius:11px;background:transparent;font-weight:650;font-size:13.5px;color:var(--muted)}
@@ -325,3 +325,64 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
 .look-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
 .look-actions button{padding:8px 12px;font-size:13px;border-radius:11px}
 @media (max-width:420px){.shop-grid,.look-grid{grid-template-columns:repeat(2,1fr)}}
+
+/* Day 7 sing-along studio */
+.lyric-strip{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);
+  max-width:92%;background:rgba(10,14,30,.62);color:#ffe9c4;font-size:16px;
+  font-weight:700;text-align:center;padding:8px 16px;border-radius:20px;
+  backdrop-filter:blur(6px);pointer-events:none;line-height:1.35}
+.lyric-strip .sung{color:var(--accent)}
+.now-playing{margin-top:14px;border-radius:18px;padding:15px;
+  background:linear-gradient(160deg,rgba(255,184,77,.18),rgba(255,123,165,.14));
+  border:1px solid rgba(255,184,77,.5);animation:pop .25s}
+.np-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.np-title{font-weight:800;font-size:16.5px;display:inline-flex;align-items:center;gap:8px}
+.np-title svg{color:var(--accent)}
+.beat-dots{display:inline-flex;gap:6px}
+.beat-dots i{width:11px;height:11px;border-radius:50%;
+  background:rgba(255,255,255,.18);transition:all .09s}
+.beat-dots i.on{background:var(--accent);transform:scale(1.35);
+  box-shadow:0 0 12px rgba(255,184,77,.8)}
+.karaoke{margin:13px 0 4px;display:grid;gap:3px;text-align:center}
+.karaoke .k-line{font-size:15px;color:var(--muted);line-height:1.5;
+  transition:all .2s;border-radius:10px;padding:2px 6px}
+.karaoke .k-line.current{font-size:19px;font-weight:750;color:var(--text);
+  background:rgba(255,255,255,.08)}
+.karaoke .k-line.done{opacity:.45}
+.karaoke .k-syl{transition:color .12s}
+.karaoke .k-syl.sung{color:var(--accent)}
+.np-progress{margin-top:11px}
+.np-progress i{background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.np-controls{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:13px}
+.np-controls .pill svg{color:var(--accent2)}
+.tap-pad{width:100%;margin-top:13px;border-radius:18px;padding:17px 14px;
+  display:grid;justify-items:center;gap:4px;color:#3a1c00;border:0;
+  background:linear-gradient(140deg,var(--accent),var(--accent2));
+  transition:transform .08s;touch-action:manipulation;user-select:none;
+  -webkit-user-select:none}
+.tap-pad:active{transform:scale(.97)}
+.tap-pad b{font-size:18px}
+.tap-pad span{font-size:13px;font-weight:600;opacity:.85}
+.tap-pad.judge-perfect{box-shadow:0 0 0 4px #fff inset,0 0 26px rgba(255,184,77,.85)}
+.tap-pad.judge-miss{filter:saturate(.35) brightness(.8)}
+.perf-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}
+.song-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:11px}
+.song-card{text-align:left;border-radius:16px;padding:13px;border:1px solid rgba(255,255,255,.13);
+  background:rgba(255,255,255,.07);display:grid;gap:4px;color:var(--text);
+  transition:transform .12s,border-color .12s,background .12s}
+.song-card:active{transform:scale(.96)}
+.song-card .shop-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;
+  background:rgba(255,255,255,.1);color:var(--teal)}
+.song-card b{font-size:15px}
+.song-card .desc{color:var(--muted);font-size:12.5px;line-height:1.4}
+.song-card .meta{display:inline-flex;align-items:center;gap:5px;color:var(--accent);
+  font-weight:700;font-size:12.5px;margin-top:2px}
+.song-card.selected{border-color:var(--accent);background:rgba(255,180,84,.14)}
+.song-card.selected .shop-ico{color:var(--accent)}
+.song-card.locked{opacity:.62}
+@media (max-width:420px){
+  .song-grid{grid-template-columns:repeat(2,1fr)}
+  .tab{font-size:11px;gap:3px;padding:10px 1px}
+  .tab svg{width:14px;height:14px}
+  .karaoke .k-line.current{font-size:17px}
+}
