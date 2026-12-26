@@ -56,6 +56,13 @@ Live: https://iambangees.github.io/padi/
   before buying. Six one-tap Looks, 8 accessory colours, 8 fur colours,
   stripes on/off, names. Chat works too: "wear the crown", "go to the
   beach", "what are you wearing", "open the shop".
+- **Sing-along studio** (Music tab, or say "sing the lullaby" / "dance the
+  spin cycle"): six original songs with karaoke lyrics and six dances
+  choreographed on the beat — sing, dance, or both at once. Five singing
+  voices (Sweet, Chipmunk, Deep, Robot, Echo Hall), four backing styles,
+  tempo control, count-in, beat dots, and a tap-the-beat pad with combos
+  that pay coins and XP. Every note is generated live on the device —
+  melody, chords, bass and drums, no audio files.
 - **Photo mode**: snapshot PNG download.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 

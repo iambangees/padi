@@ -125,9 +125,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // voice v2: style cards, pitch, amplitude lip-sync on synthetic speech
   await page.evaluate(() => { document.getElementById("voiceCard").hidden = false; });
   ok("10 voice style cards", await page.evaluate(() =>
-    document.querySelectorAll(".voice-style").length === 10));
+    document.querySelectorAll("#voiceStyles .voice-style").length === 10));
   ok("voice cards have svg icons", await page.evaluate(() =>
-    document.querySelectorAll(".voice-style svg").length === 10));
+    document.querySelectorAll("#voiceStyles .voice-style svg").length === 10));
   await page.evaluate(() => document.querySelector('[data-voice="robot"]').click());
   await sleep(250);
   ok("robot style selected+persisted", await page.evaluate(() =>
@@ -765,6 +765,132 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return saved.shop && saved.shop.owned.includes("crown") &&
       saved.shop.owned.includes("beach") && saved.shop.room === "beach";
   }));
+
+  // Day 7 sing-along studio
+  await page.evaluate(() => { window.__padi.state.level = 3; });
+  await page.click('[data-panel="music"]');
+  await sleep(300);
+  ok("music panel opens", await page.evaluate(() =>
+    !document.getElementById("panel-music").hidden));
+  ok("six songs six dances five voices four backings", await page.evaluate(() =>
+    document.querySelectorAll("#songGrid .song-card").length === 6 &&
+    document.querySelectorAll("#danceGrid .song-card").length === 6 &&
+    document.querySelectorAll("#singVoiceGrid .voice-style").length === 5 &&
+    document.querySelectorAll("#backingGrid .voice-style").length === 4 &&
+    document.querySelectorAll("#modeRow .chip").length === 3));
+  await page.evaluate(() => document.getElementById("panel-music").scrollIntoView());
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-music.png") });
+  await page.evaluate(() => document.querySelector('[data-song="bounce"]').click());
+  await page.evaluate(() => document.querySelector('[data-dance="spincycle"]').click());
+  await page.evaluate(() => document.querySelector('[data-mode="sing"]').click());
+  await page.evaluate(() => {
+    const slider = document.getElementById("tempoSlider");
+    slider.value = 125;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  ok("song dance mode tempo selected", await page.evaluate(() => {
+    const m = window.__padi.state.music;
+    return m.song === "bounce" && m.dance === "spincycle" &&
+      m.mode === "sing" && m.tempo === 125;
+  }));
+  const coinsBeforeShow = await page.evaluate(() => window.__padi.state.coins);
+  await page.evaluate(() => document.getElementById("btnPerform").click());
+  await sleep(600);
+  ok("performance running with karaoke", await page.evaluate(() => {
+    const snap = window.__padi.music.snapshot();
+    return !!snap && snap.song === "bounce" && snap.mode === "sing" &&
+      !document.getElementById("nowPlaying").hidden &&
+      document.querySelectorAll("#karaoke .k-line").length === 6 &&
+      window.__padi.pet.currentAction() === "sing" &&
+      window.__padi.pet.mic.visible;
+  }));
+  // wait for the count-in to finish and a lyric line to light up
+  await page.waitForFunction(() =>
+    window.__padi.music.snapshot() &&
+    window.__padi.music.snapshot().beat > 0.5, { timeout: 8000 });
+  ok("karaoke line highlighted + lyric strip", await page.evaluate(() =>
+    !!document.querySelector("#karaoke .k-line.current") &&
+    !document.getElementById("lyricStrip").hidden &&
+    document.getElementById("lyricStrip").textContent.length > 3));
+  // tap on the beat: wait for a beat boundary, then tap
+  for (let tries = 0; tries < 60; tries++) {
+    const frac = await page.evaluate(() => {
+      const b = window.__padi.music.snapshot().beat;
+      return b - Math.floor(b);
+    });
+    if (frac < 0.09 || frac > 0.93) break;
+    await sleep(25);
+  }
+  await page.evaluate(() => window.__padi.music.tapBeat());
+  await sleep(120);
+  ok("tap on beat registers a hit", await page.evaluate(() => {
+    const snap = window.__padi.music.snapshot();
+    return snap.taps >= 1 && snap.hits >= 1 && snap.combo >= 1;
+  }));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(250);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-performance.png") });
+  // pause freezes the beat, resume continues
+  await page.evaluate(() => document.getElementById("btnPerfPause").click());
+  await sleep(250);
+  const beatPaused1 = await page.evaluate(() => window.__padi.music.snapshot().beat);
+  await sleep(500);
+  const beatPaused2 = await page.evaluate(() => window.__padi.music.snapshot().beat);
+  ok("pause freezes performance", Math.abs(beatPaused2 - beatPaused1) < 0.05,
+    beatPaused1 + " -> " + beatPaused2);
+  await page.evaluate(() => document.getElementById("btnPerfPause").click());
+  // let the song finish for real: reward + record must land
+  await page.waitForFunction(() => window.__padi.music.snapshot() === null,
+    { timeout: 25000 });
+  ok("song completes with coins + record", await page.evaluate((before) => {
+    const st = window.__padi.state;
+    return st.coins > before && st.music.performances >= 1 &&
+      st.music.songsSung >= 1 && st.music.plays.bounce >= 1 &&
+      document.getElementById("nowPlaying").hidden;
+  }, coinsBeforeShow));
+  // chat starts and stops a song
+  const singReply = await page.evaluate(() =>
+    window.__padi.handleChat("sing the lullaby", true).text);
+  await sleep(400);
+  ok("chat sing lullaby performs", await page.evaluate(() => {
+    const snap = window.__padi.music.snapshot();
+    return !!snap && snap.song === "moonlight" &&
+      window.__padi.pet.currentAction() === "sing";
+  }), singReply);
+  await page.evaluate(() => window.__padi.handleChat("stop the music", true));
+  await sleep(300);
+  ok("chat stop music stops show", await page.evaluate(() =>
+    window.__padi.music.snapshot() === null));
+  // chat dance-only with move labels
+  await page.evaluate(() => window.__padi.handleChat("dance the spin cycle", true));
+  await page.waitForFunction(() =>
+    window.__padi.music.snapshot() &&
+    window.__padi.music.snapshot().beat > 0.3, { timeout: 9000 });
+  ok("chat dance performs with move label", await page.evaluate(() => {
+    const snap = window.__padi.music.snapshot();
+    return !!snap && snap.mode === "dance" && snap.dance === "spincycle" &&
+      window.__padi.pet.currentAction() === "dance" &&
+      document.getElementById("danceMoveLine").textContent.length > 2;
+  }));
+  await page.evaluate(() => window.__padi.music.stop({ silent: true }));
+  await sleep(300);
+  // level gate on champion anthem
+  await page.evaluate(() => {
+    window.__padi.state.level = 1;
+    window.__padi.music.renderMusic();
+    document.querySelector('[data-song="champion"]').click();
+  });
+  await sleep(250);
+  ok("locked song refused with toast", await page.evaluate(() =>
+    window.__padi.state.music.song !== "champion" &&
+    /level 3/.test(document.getElementById("toast").innerText)));
+  ok("music persisted to localStorage", await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("padi-v1"));
+    return saved.music && saved.music.performances >= 1 &&
+      saved.music.song === "moonlight";
+  }));
+
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

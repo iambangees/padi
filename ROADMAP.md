@@ -84,7 +84,28 @@ polish pass before done.
   "take off the cap", "go to the beach", "what are you wearing",
   "open the shop", "take everything off" (Pidgin replies too).
   Tests 238 unit + 92 browser. SW padi-v8.
-- [ ] **Day 7 — Sing-along songs + dance choreography**
+- [x] **Day 7 — Sing-along songs + dance choreography** (2026-12-26):
+  sing-along studio in a new Music tab (site/music.js pure logic) — 6
+  original songs (Sunshine Parade, Moonlight Lullaby, Bounce Bounce,
+  Rainy Day Shuffle, Starlight Serenade lv2, Champion Anthem lv3) with
+  karaoke syllable highlighting, lyric strip on stage, count-in, beat
+  dots and progress; 6 beat-synced choreographies (Side Step Shuffle,
+  Paw Wave Party, Spin Cycle, Hopscotch Hop, Robot Paws lv2, Glide Walk
+  lv3) from 17 interpolated moves (clap/wave/spin/hop/step/robot/shimmy/
+  glide/bow) applied to the 3D rig with beat squash and note sprites.
+  Sing / dance / both modes, 5 singing voices (Sweet, Chipmunk, Deep,
+  Robot, Echo Hall), 4 backings (full band, soft keys, beat only,
+  a cappella), tempo 75–125%, pause/resume, surprise me, song/dance
+  previews, tap-the-beat pad with Perfect/Great/Good judging, combos and
+  coin+XP rewards, shows/songs/best-combo record persisted. All audio
+  generated live with WebAudio (melody vibrato + formant, chords, bass,
+  kick/clap/hat) — no audio files; lip-sync from the voice analyser with
+  a note-envelope fallback when muted. Action-bar Sing/Dance, tricks and
+  chat ("sing the lullaby", "dance the spin cycle", "stop the music",
+  Pidgin replies too) all start real performances; other tricks
+  interrupt the show. Tests 276 unit + 105 browser. SW padi-v9.
+  Honest limit: synthesized singing voice, not a recorded singer; real
+  speaker/mic feel on his phone still the live proof.
 - [ ] **Day 8 — Camera AR-ish photo mode**
 - [ ] **Day 9 — Routines / reminders**
 - [ ] **Day 10 — Hardening / perf**

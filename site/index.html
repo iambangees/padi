@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings, dances, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -50,6 +50,7 @@
       <canvas id="petCanvas" aria-label="Padi, your 3D pet. Tap his head, body or belly."></canvas>
       <div class="bubble" id="bubble" role="status" aria-live="polite"></div>
       <div class="emotion-pill" id="emotionPill" aria-label="Current expression"></div>
+      <div class="lyric-strip" id="lyricStrip" hidden aria-live="polite"></div>
       <div class="stage-hint" id="stageHint">Tap Padi — or tap the floor, he walks there</div>
     </div>
   </main>
@@ -65,6 +66,7 @@
     <button class="act" id="btnJoke"><span data-icon="laugh" data-size="24"></span>Joke</button>
     <button class="act" data-action="bath"><span data-icon="bath" data-size="24"></span>Bath</button>
     <button class="act" data-action="sleep"><span data-icon="moon" data-size="24"></span>Sleep</button>
+    <button class="act" id="btnMusic"><span data-icon="disc" data-size="24"></span>Music</button>
     <button class="act" id="btnGames"><span data-icon="gamepad" data-size="24"></span>Games</button>
     <button class="act" id="btnPhoto"><span data-icon="camera" data-size="24"></span>Photo</button>
   </nav>
@@ -100,6 +102,7 @@
     <button role="tab" class="tab selected" data-panel="chat" aria-selected="true"><span data-icon="chat" data-size="18"></span>Chat</button>
     <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
     <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
+    <button role="tab" class="tab" data-panel="music" aria-selected="false"><span data-icon="disc" data-size="18"></span>Music</button>
     <button role="tab" class="tab" data-panel="games" aria-selected="false"><span data-icon="gamepad" data-size="18"></span>Games</button>
     <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
   </nav>
@@ -152,6 +155,62 @@
   </section>
 
 
+
+  <section class="panel" id="panel-music" role="tabpanel" hidden>
+    <div class="games-head">
+      <div>
+        <h2><span data-icon="disc" data-size="18"></span> Sing-along studio</h2>
+        <p class="hint">Six original songs with karaoke lyrics and six dances on the beat. Tap the beat pad in time for combo coins.</p>
+      </div>
+      <div class="games-stats" id="musicStats" aria-label="Your music record"></div>
+    </div>
+
+    <div class="now-playing" id="nowPlaying" hidden>
+      <div class="np-head">
+        <span class="np-title" id="npTitle"></span>
+        <span class="beat-dots" id="beatDots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="karaoke" id="karaoke" aria-live="polite"></div>
+      <div class="bar np-progress"><i id="npProgress"></i></div>
+      <div class="np-controls">
+        <button class="btn-secondary" id="btnPerfPause" type="button"><span data-icon="pause" data-size="17"></span> Pause</button>
+        <button class="btn-ghost" id="btnPerfStop" type="button"><span data-icon="stop" data-size="17"></span> Stop</button>
+        <span class="pill" id="comboPill"><span data-icon="flame" data-size="15"></span><span id="comboText">Tap the beat!</span></span>
+      </div>
+      <button class="tap-pad" id="tapPad" type="button" aria-label="Tap on the beat">
+        <span data-icon="tap" data-size="30"></span>
+        <b>Tap the beat</b>
+        <span id="tapJudge">Every beat counts. Perfect taps build your combo.</span>
+      </button>
+    </div>
+
+    <h3>Performance</h3>
+    <div class="chip-row" id="modeRow" role="radiogroup" aria-label="Performance mode"></div>
+    <div class="perf-actions">
+      <button class="btn-primary" id="btnPerform" type="button"><span data-icon="play" data-size="18"></span> Start the show</button>
+      <button class="btn-secondary" id="btnSurpriseSong" type="button"><span data-icon="shuffle" data-size="17"></span> Surprise me</button>
+    </div>
+    <p class="hint" id="perfSummary"></p>
+
+    <h3>Songs</h3>
+    <div class="song-grid" id="songGrid"></div>
+
+    <h3>Dances</h3>
+    <div class="song-grid" id="danceGrid"></div>
+
+    <h3>Singing voice</h3>
+    <div class="voice-grid" id="singVoiceGrid" role="radiogroup" aria-label="Singing voice"></div>
+
+    <h3>Backing</h3>
+    <div class="voice-grid" id="backingGrid" role="radiogroup" aria-label="Backing style"></div>
+
+    <div class="pitch-row">
+      <label for="tempoSlider"><span data-icon="timer" data-size="18"></span> Tempo</label>
+      <input id="tempoSlider" type="range" min="75" max="125" step="1" value="100">
+      <output id="tempoOut" for="tempoSlider">100%</output>
+    </div>
+    <p class="hint">Every note is made live on your phone: melody, chords, bass and drums, no audio files. Ask in chat too: sing the lullaby, dance the spin cycle, stop the music.</p>
+  </section>
   <section class="panel" id="panel-games" role="tabpanel" hidden>
     <div id="gamesHub">
       <div class="games-head">
@@ -267,6 +326,7 @@
 <script src="voice.js"></script>
 <script src="anim.js"></script>
 <script src="face.js"></script>
+<script src="music.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

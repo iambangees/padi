@@ -5,6 +5,7 @@ const Anim = require("./site/anim.js");
 const Face = require("./site/face.js");
 const Games = require("./site/games.js");
 const Shop = require("./site/shop.js");
+const Music = require("./site/music.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -666,6 +667,120 @@ ok("parse undress", Shop.parseShopRequest("take everything off").type === "undre
 ok("parse ignores normal chat", Shop.parseShopRequest("tell me a joke") === null &&
    Shop.parseShopRequest("how are you") === null);
 ok("help mentions shop", /shop/.test(Brain.chatReply("what can you do", ctx).text));
+
+
+// Day 7 music: songs, dances, schedules, judging, records, chat parsing
+ok("six songs, six dances", Music.SONGS.length === 6 && Music.DANCES.length === 6);
+ok("song ids unique", new Set(Music.SONGS.map(s2 => s2.id)).size === 6);
+ok("dance ids unique", new Set(Music.DANCES.map(d2 => d2.id)).size === 6);
+let songsValid = Music.SONGS.every(song =>
+  song.lines.length === 6 && song.chords.length === 6 &&
+  song.bpm >= 60 && song.bpm <= 140 &&
+  song.lines.every(line =>
+    Math.abs(line.reduce((a, n) => a + n[1], 0) - 4) < 1e-9 &&
+    line.every(n => n[2].trim().length > 0 && n[0] >= -2 && n[0] <= 9)));
+ok("every song line is 4 beats with lyrics", songsValid);
+ok("lyric line joins syllables",
+  Music.lineText(Music.songById("sunshine"), 0) === "Wake up, sunshine, time to play!",
+  Music.lineText(Music.songById("sunshine"), 0));
+ok("total beats 24", Music.totalBeats(Music.songById("bounce")) === 24);
+ok("line at beat", Music.lineAtBeat(Music.songById("rain"), 9) === 2 &&
+  Music.lineAtBeat(Music.songById("rain"), 99) === 5);
+ok("degree to semitone", Music.degreeToSemitone(0) === 0 &&
+  Music.degreeToSemitone(7) === 12 && Music.degreeToSemitone(4) === 7 &&
+  Music.degreeToSemitone(-1) === -1);
+ok("midi freq A4", Math.abs(Music.midiToFreq(69) - 440) < 0.01);
+let sched = Music.buildSongSchedule(Music.songById("sunshine"), "both");
+ok("schedule sorted by beat", sched.every((e, i) => i === 0 || sched[i - 1].beat <= e.beat));
+ok("schedule has notes chords bass drums",
+  ["note", "chord", "bass", "kick", "clap", "hat"].every(t =>
+    sched.some(e => e.type === t)));
+let noteCount = Music.songById("sunshine").lines.flat().length;
+ok("every lyric syllable is a note",
+  sched.filter(e => e.type === "note").length === noteCount);
+ok("dance mode drops melody",
+  Music.buildSongSchedule(Music.songById("sunshine"), "dance")
+    .every(e => e.type !== "note"));
+ok("soft song has no drums",
+  Music.buildSongSchedule(Music.songById("moonlight"), "sing")
+    .every(e => !["kick", "clap", "hat"].includes(e.type)));
+let groove = Music.buildDanceSchedule(Music.danceById("shuffle"));
+ok("dance groove is 32 beats of backing",
+  Music.danceTotalBeats() === 32 &&
+  groove.every(e => e.beat < 32 && e.type !== "note") &&
+  groove.some(e => e.type === "kick"));
+ok("all dance moves exist", Music.DANCES.every(d2 =>
+  d2.moves.length === 8 && d2.moves.every(m => Music.MOVES[m])));
+let pose0 = Music.dancePoseAt(Music.danceById("spincycle"), 2.5);
+ok("spin pose mid-turn", pose0.move === "spin" &&
+  pose0.spinTurns > 0.4 && pose0.spinTurns < 0.6, JSON.stringify(pose0));
+let poseLoop = Music.dancePoseAt(Music.danceById("spincycle"), 10.5);
+ok("spin turns accumulate across loops", poseLoop.spinTurns > 2.4,
+  String(poseLoop.spinTurns));
+let poseBounds = true;
+for (const d2 of Music.DANCES)
+  for (let b = 0; b < 32; b += 0.13) {
+    const pz = Music.dancePoseAt(d2, b);
+    if (Math.abs(pz.roll) > 0.25 || pz.bounce < 0 || pz.bounce > 0.25 ||
+        pz.hop < 0 || pz.hop > 0.45 || Math.abs(pz.armL) > 2.8 ||
+        Math.abs(pz.armR) > 2.8) poseBounds = false;
+  }
+ok("dance poses stay in rig bounds", poseBounds);
+let poseCont = true, prevPose = Music.dancePoseAt(Music.danceById("shuffle"), 0);
+for (let b = 0.05; b < 16; b += 0.05) {
+  const pz = Music.dancePoseAt(Music.danceById("shuffle"), b);
+  if (Math.abs(pz.armL - prevPose.armL) > 0.35 ||
+      Math.abs(pz.roll - prevPose.roll) > 0.1) poseCont = false;
+  prevPose = pz;
+}
+ok("dance poses flow without snapping", poseCont);
+ok("sing pose keeps mic paw up", Music.singPoseAt(1.5).armR === 1.15);
+ok("five voices, four backings", Music.VOICES.length === 5 &&
+  Music.BACKINGS.length === 4 && Music.MODES.length === 3);
+ok("judge tap windows",
+  Music.judgeTap(0.02).label === "Perfect" &&
+  Music.judgeTap(-0.1).label === "Great" &&
+  Music.judgeTap(0.18).label === "Good" &&
+  Music.judgeTap(0.4).hit === false);
+let rewFull = Music.rewardFor({ mode: "both", completed: true, frac: 1, hits: 20, bestCombo: 12 });
+ok("full show reward with combo", rewFull.coins === 20 && rewFull.xp === 16,
+  JSON.stringify(rewFull));
+ok("early quit pays almost nothing",
+  Music.rewardFor({ mode: "sing", completed: false, frac: 0.2 }).coins === 0);
+ok("half show pays half",
+  Music.rewardFor({ mode: "dance", completed: false, frac: 0.5 }).coins === 3);
+let mus = Music.normaliseMusic({ song: "nope", dance: "robot", tempo: 999,
+  voice: "echo", plays: { sunshine: 3, bogus: 9 }, performances: -2 });
+ok("normalise music repairs junk", mus.song === "sunshine" &&
+  mus.dance === "robot" && mus.tempo === 125 && mus.voice === "echo" &&
+  mus.plays.sunshine === 3 && mus.plays.bogus === undefined &&
+  mus.performances === 0);
+let mus2 = Music.recordPerformance(mus,
+  { mode: "both", songId: "sunshine", danceId: "shuffle", hits: 14, bestCombo: 9 },
+  { coins: 15, xp: 16 });
+ok("record performance", mus2.performances === 1 && mus2.songsSung === 1 &&
+  mus2.dancesDone === 1 && mus2.bestCombo === 9 &&
+  mus2.plays.sunshine === 4 && mus2.plays.shuffle === 1 &&
+  mus2.coinsEarned === 15);
+ok("parse sing lullaby", JSON.stringify(Music.parseMusicRequest("sing the lullaby")) ===
+  JSON.stringify({ type: "song", id: "moonlight" }));
+ok("parse dance spin cycle",
+  Music.parseMusicRequest("dance the spin cycle").id === "spincycle");
+ok("parse stop music", Music.parseMusicRequest("stop the music").type === "stop");
+ok("parse generic sing", Music.parseMusicRequest("sing for me").type === "song");
+ok("parse dance party is both",
+  Music.parseMusicRequest("sing and dance").type === "both");
+ok("parse list songs", Music.parseMusicRequest("what songs do you know").type === "list");
+ok("parse leaves favourite song to memory",
+  Music.parseMusicRequest("my favourite song is sunshine") === null &&
+  Music.parseMusicRequest("what is my favourite song") === null);
+ok("parse ignores normal chat", Music.parseMusicRequest("tell me a joke") === null &&
+  Music.parseMusicRequest("i like singing") === null);
+ok("level gates exist", Music.songById("champion").level === 3 &&
+  Music.danceById("glide").level === 3 &&
+  Music.songById("sunshine").level === 1);
+ok("help mentions studio", /sing-along studio/.test(
+  Brain.chatReply("what can you do", ctx).text));
 
 
 console.log("\n" + pass + " passed, " + fail + " failed");
