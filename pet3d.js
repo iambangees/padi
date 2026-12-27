@@ -1177,7 +1177,7 @@
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.position.z = w < h ? 11.8 : 9.4;
+    this.camera.position.z = w < h ? (w / h < 0.62 ? 14.2 : 11.8) : 9.4; /* full-screen tall stage: pull back so he fits */
     this.camera.updateProjectionMatrix();
   };
   PadiPet.prototype.start = function () {
