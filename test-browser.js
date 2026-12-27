@@ -63,7 +63,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     window.__padi.pet.currentAction() === "sing" && window.__padi.pet.mic.visible));
   await sleep(4200);
 
-  // chat: command + name learning
+  // chat: command + name learning (sheet starts closed on the full stage)
+  await page.click('[data-panel="chat"]');
+  await sleep(300);
   await page.type("#chatInput", "my name is Bangees");
   await page.click("#chatForm .send");
   await sleep(400);
@@ -115,9 +117,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(500);
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-customise.png") });
 
-  // poke via canvas tap centre (head/body area)
+  // poke via canvas tap centre (head/body area) — close the sheet first
+  await page.click('[data-panel="style"]');
+  await sleep(350);
   const box = await (await page.$("#petCanvas")).boundingBox();
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.42);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.38);
   await sleep(350);
   ok("poke reaction", await page.evaluate(() =>
     ["pokeHead", "pokeBody", "pokeBelly", "jump", "spin", "happy", "walk", "idle"].includes(window.__padi.pet.currentAction())));
@@ -245,7 +249,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // chat walk command + Walk button
   await page.evaluate(() => window.__padi.pet.setMovement("wander"));
   await page.click('[data-panel="chat"]');
-  await sleep(200);
+  await sleep(500);
   await page.type("#chatInput", "walk around");
   await page.click("#chatForm .send");
   await sleep(800);
@@ -254,11 +258,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("walk button in action bar", await page.evaluate(() =>
     !!document.querySelector('[data-action="walk"] svg')));
   // floor tap walks there (tap low-left of stage, away from pet)
-  await page.evaluate(() => { window.scrollTo(0, 0); });
-  await sleep(400);
+  await page.click('[data-panel="chat"]'); // close sheet, full stage back
+  await sleep(800);
   const stageBox = await (await page.$("#petCanvas")).boundingBox();
   await page.touchscreen.tap(stageBox.x + stageBox.width * 0.14,
-                             stageBox.y + stageBox.height * 0.93);
+                             stageBox.y + stageBox.height * 0.74);
   await sleep(500);
   ok("floor tap sets walk target", await page.evaluate(() =>
     window.__padi.pet.target !== null || window.__padi.pet.isWalking()));
@@ -269,6 +273,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("12 face buttons with svg icons", await page.evaluate(() =>
     document.querySelectorAll(".face-btn").length === 12 &&
     document.querySelectorAll(".face-btn svg").length === 12));
+  await page.evaluate(() => { window.__padi.state.xp = 0; }); // no level-up face override mid-test
   await page.evaluate(() => document.querySelector('[data-face="surprised"]').click());
   await sleep(850);
   const surprised = await page.evaluate(() => ({
@@ -327,7 +332,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }));
   // chat asks for a face
   await page.click('[data-panel="chat"]');
-  await sleep(200);
+  await sleep(800);
   await page.type("#chatInput", "be grumpy");
   await page.click("#chatForm .send");
   await sleep(850);
@@ -363,7 +368,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 
   // Day 4 mini-games: hub, difficulty, all three games played for real
-  await page.click('[data-panel="chat"]');
+  // (chat sheet is still open from the grumpy-face ask)
   await sleep(200);
   await page.type("#chatInput", "play a game");
   await page.click("#chatForm .send");
@@ -741,7 +746,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     !window.__padi.pet.outfits.halo.visible && window.__padi.pet.outfits.crown.visible));
   // chat dressing
   await page.click('[data-panel="chat"]');
-  await sleep(200);
+  await sleep(500);
   await page.type("#chatInput", "wear the scarf");
   await page.click("#chatForm .send");
   await sleep(400);
@@ -1076,6 +1081,63 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return saved.photo && saved.photo.photos >= 6 &&
       saved.photo.frame === "confetti" && saved.photo.caption === "Me and my padi";
   }));
+
+  // full-screen stage: one screen, no page scroll, sheets overlay (360px)
+  await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await page.evaluate(() => { document.querySelector('[data-panel="style"]').click(); });
+  await sleep(600);
+  const fs = await page.evaluate(() => {
+    const stage = document.getElementById("stage").getBoundingClientRect();
+    const dock = document.querySelector(".tabs").getBoundingClientRect();
+    const acts = document.querySelector(".action-bar").getBoundingClientRect();
+    const panel = document.getElementById("panel-style");
+    const pr = panel.getBoundingClientRect();
+    return {
+      stageH: stage.height, innerH: window.innerHeight,
+      pageScroll: document.documentElement.scrollHeight - window.innerHeight,
+      bodyOverflow: getComputedStyle(document.body).overflow,
+      dockIn: dock.bottom <= window.innerHeight + 1 && dock.top > 0,
+      actsIn: acts.bottom <= dock.top + 2 && acts.top > 0,
+      panelOpen: !panel.hidden, panelAboveDock: pr.bottom <= acts.top + 2,
+      panelInternal: panel.scrollHeight > panel.clientHeight,
+      canvasVisibleAbove: pr.top > 180,
+      sheetClass: document.body.classList.contains("sheet-open")
+    };
+  });
+  ok("full-screen stage fills viewport", Math.abs(fs.stageH - fs.innerH) <= 1, JSON.stringify(fs));
+  ok("page never scrolls", fs.pageScroll <= 1 && fs.bodyOverflow === "hidden", JSON.stringify(fs));
+  ok("dock + actions inside screen", fs.dockIn && fs.actsIn, JSON.stringify(fs));
+  ok("sheet overlays above dock, scrolls internally, Padi visible above",
+    fs.panelOpen && fs.panelAboveDock && fs.panelInternal && fs.canvasVisibleAbove && fs.sheetClass,
+    JSON.stringify(fs));
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-fullscreen.png") });
+  // tapping the open tab closes the sheet; close button works too
+  await page.click('[data-panel="style"]');
+  await sleep(350);
+  ok("tap open tab closes sheet", await page.evaluate(() =>
+    document.getElementById("panel-style").hidden &&
+    !document.body.classList.contains("sheet-open")));
+  await page.click('[data-panel="style"]');
+  await sleep(350);
+  await page.evaluate(() => document.querySelector("#panel-style .sheet-close").click());
+  await sleep(300);
+  ok("sheet close button closes", await page.evaluate(() =>
+    document.getElementById("panel-style").hidden));
+  // desktop: side panel, still one screen
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  await page.evaluate(() => { document.querySelector('[data-panel="style"]').click(); });
+  await sleep(600);
+  const desk = await page.evaluate(() => {
+    const pr = document.getElementById("panel-style").getBoundingClientRect();
+    return { right: window.innerWidth - pr.right, width: pr.width,
+      pageScroll: document.documentElement.scrollHeight - window.innerHeight,
+      stageW: document.getElementById("stage").getBoundingClientRect().width };
+  });
+  ok("desktop side panel, one screen", desk.right >= 8 && desk.right <= 24 &&
+    desk.width > 380 && desk.pageScroll <= 1 && desk.stageW === 1280, JSON.stringify(desk));
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-fullscreen-desktop.png") });
+  await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await sleep(400);
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

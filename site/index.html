@@ -99,7 +99,7 @@
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Panels">
-    <button role="tab" class="tab selected" data-panel="chat" aria-selected="true"><span data-icon="chat" data-size="18"></span>Chat</button>
+    <button role="tab" class="tab" data-panel="chat" aria-selected="false"><span data-icon="chat" data-size="18"></span>Chat</button>
     <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
     <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
     <button role="tab" class="tab" data-panel="music" aria-selected="false"><span data-icon="disc" data-size="18"></span>Music</button>
@@ -108,7 +108,7 @@
     <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
   </nav>
 
-  <section class="panel" id="panel-chat" role="tabpanel">
+  <section class="panel" id="panel-chat" role="tabpanel" hidden>
     <div class="chat-log" id="chatLog" aria-live="polite"></div>
     <div class="quick-row" id="quickRow"></div>
     <form class="chat-form" id="chatForm">
@@ -135,6 +135,10 @@
     <label class="toggle-row">
       <input type="checkbox" id="ttsToggle" checked> <span>Speak replies aloud</span>
     </label>
+    <footer class="footer">
+        <a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees</a>
+        <p>Padi lives on this device. His care data and everything he remembers about you never leave your phone.</p>
+      </footer>
   </section>
 
   <section class="panel" id="panel-feed" role="tabpanel" hidden>
@@ -410,10 +414,6 @@
     <button class="btn-secondary" id="btnSaveNames"><span data-icon="check" data-size="18"></span> Save names</button>
   </section>
 
-  <footer class="footer">
-    <a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees</a>
-    <p>Padi lives on this device. His care data and everything he remembers about you never leave your phone.</p>
-  </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="three.min.js"></script>

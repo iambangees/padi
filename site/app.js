@@ -243,7 +243,17 @@
 
   /* ---------- tabs ---------- */
   document.querySelectorAll(".tab").forEach(function (tab) {
-    tab.addEventListener("click", function () { switchPanel(tab.getAttribute("data-panel")); });
+    tab.addEventListener("click", function () {
+      var name = tab.getAttribute("data-panel");
+      /* Full-screen stage: tapping the open tab closes its sheet and
+         gives Padi the whole screen back. */
+      switchPanel(currentPanel === name ? null : name);
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    if (!$("voiceCard").hidden) { $("voiceCard").hidden = true; syncSheetClass(); }
+    else if (currentPanel) switchPanel(null);
   });
 
   /* ---------- chat ---------- */
@@ -485,7 +495,7 @@
 
   $("btnTalk").addEventListener("click", function () {
     $("voiceCard").hidden = false;
-    $("voiceCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    syncSheetClass();
     if (recording) { stopRecording(); return; }
     startRecording();
   });
@@ -720,7 +730,6 @@
       if (FACE_SFX[def.id]) SFX[FACE_SFX[def.id]]();
       say(state.pidgin ? def.pidgin : def.line, false);
       gainXp(3, 2);
-      window.scrollTo({ top: 0, behavior: "smooth" });
     });
     $("faceGrid").appendChild(b);
   });
@@ -1167,7 +1176,6 @@
   });
   $("btnMusic").addEventListener("click", function () {
     switchPanel("music");
-    $("panel-music").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   $("tempoSlider").addEventListener("input", function () {
     state.music.tempo = parseInt(this.value, 10);
@@ -1316,8 +1324,7 @@
     }
     if (req.type === "list" || req.type === "open") {
       switchPanel("music");
-      $("panel-music").scrollIntoView({ behavior: "smooth", block: "start" });
-      var names = Music.SONGS.map(function (s) { return s.name; }).join(", ");
+        var names = Music.SONGS.map(function (s) { return s.name; }).join(", ");
       return pidgin
         ? "Na my songs be this: " + names + ". Pick one, or just say sing!"
         : "My songs: " + names + ". Pick one in the Music tab, or just say sing!";
@@ -1360,8 +1367,13 @@
     if (catchRaf) cancelAnimationFrame(catchRaf); catchRaf = null;
     if (memoryClock) clearInterval(memoryClock); memoryClock = null;
   }
-  var currentPanel = "chat";
+  var currentPanel = null;
+  function syncSheetClass() {
+    document.body.classList.toggle("sheet-open",
+      !!currentPanel || !$("voiceCard").hidden);
+  }
   function switchPanel(name) {
+    if (name) $("voiceCard").hidden = true;
     document.querySelectorAll(".tab").forEach(function (t) {
       var on = t.getAttribute("data-panel") === name;
       t.classList.toggle("selected", on);
@@ -1373,7 +1385,28 @@
     if (name === "photo" && currentPanel !== "photo") enterPhotoStudio();
     if (name !== "photo" && currentPanel === "photo") exitPhotoStudio();
     currentPanel = name;
+    if (name) $("panel-" + name).scrollTop = 0;
+    syncSheetClass();
   }
+  /* Close buttons on every sheet, so the full stage is one tap away. */
+  ["chat", "feed", "tricks", "music", "photo", "games", "style"].forEach(function (p) {
+    var b = document.createElement("button");
+    b.className = "sheet-close"; b.type = "button";
+    b.setAttribute("aria-label", "Close panel");
+    b.innerHTML = Icons.icon("x", 18);
+    b.addEventListener("click", function () { switchPanel(null); });
+    $("panel-" + p).prepend(b);
+  });
+  (function () {
+    var b = document.createElement("button");
+    b.className = "sheet-close"; b.type = "button";
+    b.setAttribute("aria-label", "Close voice panel");
+    b.innerHTML = Icons.icon("x", 18);
+    b.addEventListener("click", function () {
+      $("voiceCard").hidden = true; syncSheetClass();
+    });
+    $("voiceCard").prepend(b);
+  })();
   function hudPill(icon, text, hot) {
     return '<span class="pill' + (hot ? " hot" : "") + '">' + Icons.icon(icon, 15) +
       "<span></span></span>";
@@ -1434,7 +1467,6 @@
     switchPanel("games");
     if (gameId && Games.gameById(gameId)) openGame(gameId);
     else { closeGameToHub(); }
-    $("panel-games").scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function closeGameToHub() {
     clearGameTimers();
@@ -2260,7 +2292,6 @@
     if (opts.pose) state.photo.pose = Photo.poseById(opts.pose).id;
     pendingCamStart = !!opts.camera && state.photo.backdrop === "camera";
     switchPanel("photo");
-    $("panel-photo").scrollIntoView({ behavior: "smooth", block: "start" });
     applyPose(state.photo.pose, true);
   }
   function handlePhotoRequest(req) {

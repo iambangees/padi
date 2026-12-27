@@ -126,5 +126,12 @@ polish pass before done.
   Honest limit: AR-ish overlay, not true AR — he is dragged/scaled by
   hand, no face/surface tracking; real camera feel on his phone is the
   live proof, and session shots need saving before the tab closes.
+- [x] **Full-screen stage redesign** (2026-12-27, owner request): one
+  screen — 100dvh 3D stage, glass top bar + compact meters overlaying the
+  room, action strip + 7-tab dock inside the screen at the bottom, panels
+  as bottom sheets (side panel on desktop) scrolling internally only,
+  page never scrolls, Padi shifts up/side and stays visible while tools
+  change him in real time; tap open tab / close button / Escape closes a
+  sheet; safe-area aware, 360px + desktop tested. SW padi-v11.
 - [ ] **Day 9 — Routines / reminders**
 - [ ] **Day 10 — Hardening / perf**

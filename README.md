@@ -6,6 +6,14 @@ vendored locally — no external models, works offline after first load).
 Live: https://iambangees.github.io/padi/
 
 ## What he does
+- **Full-screen stage**: Padi fills the whole screen and every tool floats
+  inside it — meters and wallet over the room, action buttons and the tab
+  dock at the bottom, and Chat / Feed / Tricks / Music / Photo / Games /
+  Style opening as sheets over the stage (a side panel on desktop) that
+  scroll internally only. The page never scrolls, and he stays visible
+  while you dress him, feed him or change his face, so every change shows
+  in real time. Tap the open tab, the close button or Escape for the full
+  stage back.
 - **Talk**: record your voice, he repeats it back in 10 voices (Chipmunk,
   Baby Padi, Deep, Giant, Robot, Alien, Echo Hall, Cave, Old Phone, Normal)
   with formant shaping, silence trim, loudness cleanup, a pitch-tweak slider,
