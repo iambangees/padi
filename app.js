@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -9,7 +9,7 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null,
+    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null,
     chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -21,12 +21,14 @@
     state.memory = Brain.normaliseMemory(state.memory);
     state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
     state.music = Music.normaliseMusic(state.music);
+    state.photo = Photo.normalisePhoto(state.photo);
   } catch (e) {
     state = Object.assign({}, DEFAULTS);
     state.games = Games.normaliseRecords(null);
     state.memory = Brain.normaliseMemory(null);
     state.shop = Shop.normaliseShop(null, state.outfit, state.room);
     state.music = Music.normaliseMusic(null);
+    state.photo = Photo.normalisePhoto(null);
   }
   state.room = state.shop.room;
 
@@ -227,12 +229,7 @@
   });
   $("btnJoke").addEventListener("click", function () { handleChat("tell me a joke", true); });
   $("btnPhoto").addEventListener("click", function () {
-    var url = pet.snapshot();
-    var a = document.createElement("a");
-    a.href = url; a.download = state.petName.toLowerCase() + "-photo.png";
-    document.body.appendChild(a); a.click(); a.remove();
-    SFX.pop(); toast("Photo saved. Looking cute, " + state.petName + ".");
-    gainXp(4, 2);
+    openPhotoStudio({ camera: state.photo.backdrop === "camera" });
   });
   $("btnSound").innerHTML = Icons.icon(state.sound ? "volume" : "volumeOff", 20);
   $("btnSound").addEventListener("click", function () {
@@ -253,7 +250,7 @@
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
     "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
     "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
-    "Dance", "Sing a song", "Dance party", "Open the shop", "What can you do?"];
+    "Dance", "Sing a song", "Dance party", "Open the shop", "Take a photo", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -262,6 +259,18 @@
   });
   function handleChat(text, silentUser) {
     if (!silentUser) addMsg(text, "me");
+    /* Day 8 photo requests ("take a selfie", "say cheese") open the
+       studio with Padi posed. */
+    if (!state.chatPending) {
+      var photoReq = Photo.parsePhotoRequest(text);
+      if (photoReq) {
+        var photoReply = handlePhotoRequest(photoReq);
+        say(photoReply, false);
+        gainXp(4, 2);
+        renderMeters(); save();
+        return { text: photoReply, photo: photoReq };
+      }
+    }
     /* Day 7 music requests ("sing the lullaby", "stop the music") start
        or stop a real performance. */
     if (!state.chatPending) {
@@ -1351,15 +1360,19 @@
     if (catchRaf) cancelAnimationFrame(catchRaf); catchRaf = null;
     if (memoryClock) clearInterval(memoryClock); memoryClock = null;
   }
+  var currentPanel = "chat";
   function switchPanel(name) {
     document.querySelectorAll(".tab").forEach(function (t) {
       var on = t.getAttribute("data-panel") === name;
       t.classList.toggle("selected", on);
       t.setAttribute("aria-selected", String(on));
     });
-    ["chat", "feed", "tricks", "music", "games", "style"].forEach(function (p) {
+    ["chat", "feed", "tricks", "music", "photo", "games", "style"].forEach(function (p) {
       $("panel-" + p).hidden = p !== name;
     });
+    if (name === "photo" && currentPanel !== "photo") enterPhotoStudio();
+    if (name !== "photo" && currentPanel === "photo") exitPhotoStudio();
+    currentPanel = name;
   }
   function hudPill(icon, text, hot) {
     return '<span class="pill' + (hot ? " hot" : "") + '">' + Icons.icon(icon, 15) +
@@ -2224,6 +2237,774 @@
       "Saved. I am " + state.petName + (state.userName ? ", and you are " + state.userName : "") + ".");
   });
 
+  /* ---------- photo studio (Day 8) ----------
+     AR-ish: live camera / uploaded picture / gradient backdrop / his
+     room behind the transparent 3D pet. The pet canvas moves into the
+     viewfinder while the studio is open and moves home on exit; the
+     camera stream stops the moment you leave or hide the page. */
+  var photoOpen = false, camStream = null, camFacing = "user", torchOn = false;
+  var uploadImg = null, uploadUrl = null;
+  var gallery = [], selectedShot = -1, shooting = false, photoTimers = [];
+  var pendingCamStart = false;
+
+  function photoStatus(text) { $("vfStatus").textContent = text; }
+  function photoLater(fn, ms) {
+    var id = setTimeout(fn, ms); photoTimers.push(id); return id;
+  }
+  function clearPhotoTimers() {
+    photoTimers.forEach(clearTimeout); photoTimers = [];
+  }
+
+  function openPhotoStudio(opts) {
+    opts = opts || {};
+    if (opts.pose) state.photo.pose = Photo.poseById(opts.pose).id;
+    pendingCamStart = !!opts.camera && state.photo.backdrop === "camera";
+    switchPanel("photo");
+    $("panel-photo").scrollIntoView({ behavior: "smooth", block: "start" });
+    applyPose(state.photo.pose, true);
+  }
+  function handlePhotoRequest(req) {
+    var pidgin = state.pidgin;
+    if (req.type === "pose") {
+      openPhotoStudio({ pose: req.id, camera: state.photo.backdrop === "camera" });
+      var pose = Photo.poseById(req.id);
+      return pidgin
+        ? "Oya, " + pose.name.toLowerCase() + " pose don ready. Drag me where you want, then press the big button!"
+        : pose.name + " pose, ready. Drag me into place, then press the big button.";
+    }
+    openPhotoStudio({ camera: state.photo.backdrop === "camera" });
+    return pidgin
+      ? "Cheese! Photo studio don open. Drag me, pick pose, then snap am."
+      : "Cheese! Photo studio open. Drag me into place, pick a pose, then shoot.";
+  }
+
+  function enterPhotoStudio() {
+    photoOpen = true;
+    if (typeof perf !== "undefined" && perf) stopPerformance({ silent: true });
+    $("vfPet").appendChild($("petCanvas"));
+    pet.setPhotoMode(true, state.photo.backdrop === "room" ? "room" : "clear");
+    pet.setPhotoPlacement(state.photo.placement);
+    renderPhoto();
+    requestAnimationFrame(function () { pet.resize(); });
+    if (pendingCamStart) { pendingCamStart = false; startCamera(); }
+    else if (state.photo.backdrop === "camera" && !camStream)
+      photoStatus("Tap Start camera and Padi jumps into your world. Or pick a backdrop below.");
+  }
+  function exitPhotoStudio() {
+    photoOpen = false;
+    clearPhotoTimers(); shooting = false;
+    $("vfCount").hidden = true;
+    stopCamera(true);
+    var stage = $("stage");
+    stage.insertBefore($("petCanvas"), $("bubble"));
+    pet.setPhotoMode(false);
+    requestAnimationFrame(function () { pet.resize(); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && camStream) {
+      stopCamera(true);
+      if (photoOpen) photoStatus("Camera paused while you were away. Tap Start camera to resume.");
+    }
+  });
+
+  /* ----- camera ----- */
+  function camTrack() {
+    return camStream ? camStream.getVideoTracks()[0] : null;
+  }
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      photoStatus("This browser has no camera access. His room, your photo and the backdrop scenes still work.");
+      toast("No camera access in this browser.");
+      return Promise.resolve(false);
+    }
+    stopCamera(true);
+    photoStatus("Starting camera...");
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: camFacing },
+        width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false
+    }).then(function (stream) {
+      camStream = stream; torchOn = false;
+      var video = $("photoVideo");
+      video.srcObject = stream;
+      return video.play().then(function () { return true; }).catch(function () { return true; });
+    }).then(function () {
+      state.photo.backdrop = "camera"; save();
+      photoStatus(camFacing === "user"
+        ? "Selfie mode. Drag Padi next to you, pick a pose, shoot."
+        : "Back camera. Drag Padi into the scene and shoot.");
+      renderPhoto();
+      return true;
+    }).catch(function (err) {
+      camStream = null;
+      var name = err && err.name;
+      photoStatus(name === "NotAllowedError" || name === "SecurityError"
+        ? "Camera permission was blocked. Allow it in your browser settings, or use his room, your photo or a backdrop scene."
+        : name === "NotFoundError" || name === "OverconstrainedError"
+        ? "No camera found on this device. His room, your photo and the backdrop scenes still work."
+        : "Camera could not start. His room, your photo and the backdrop scenes still work.");
+      renderPhoto();
+      return false;
+    });
+  }
+  function stopCamera(silent) {
+    if (camStream) camStream.getTracks().forEach(function (t) { t.stop(); });
+    camStream = null; torchOn = false;
+    var video = $("photoVideo");
+    if (video) video.srcObject = null;
+    if (!silent && photoOpen) {
+      photoStatus("Camera off. Start it again, or pick another backdrop.");
+      renderPhoto();
+    }
+  }
+
+  /* ----- rendering the studio controls ----- */
+  function chipRow(el, items, selectedId, attr, onPick, pressed) {
+    el.innerHTML = "";
+    items.forEach(function (item) {
+      var b = document.createElement("button");
+      var on = pressed ? pressed(item) : item.id === selectedId;
+      b.className = "chip" + (on && !pressed ? " selected" : "");
+      b.type = "button";
+      if (pressed) b.setAttribute("aria-pressed", String(on));
+      else { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(on)); }
+      b.setAttribute(attr, item.id);
+      b.innerHTML = (item.icon ? Icons.icon(item.icon, 15) : "") + "<span></span>";
+      b.lastChild.textContent = item.name;
+      b.addEventListener("click", function () { onPick(item); });
+      el.appendChild(b);
+    });
+  }
+  function renderPhoto() {
+    var ph = state.photo;
+    var stats = $("photoStats"); stats.innerHTML = "";
+    [[ "camera", ph.photos + (ph.photos === 1 ? " photo" : " photos") ],
+     [ "coin", ph.coinsEarned + " coins won" ]].forEach(function (pair) {
+      var wrap = document.createElement("span");
+      wrap.innerHTML = hudPill(pair[0], pair[1], false);
+      wrap.firstChild.children[1].textContent = pair[1];
+      stats.appendChild(wrap.firstChild);
+    });
+    chipRow($("backdropRow"), Photo.BACKDROPS, ph.backdrop, "data-backdrop",
+      function (item) { setBackdrop(item.id); });
+    $("backdropHint").textContent = Photo.backdropById(ph.backdrop).desc;
+    chipRow($("poseRow"), Photo.POSES, ph.pose, "data-pose",
+      function (item) { applyPose(item.id); });
+    chipRow($("frameRow"), Photo.FRAMES, ph.frame, "data-frame",
+      function (item) { ph.frame = item.id; save(); SFX.pop(); renderPhoto(); });
+    chipRow($("filterRow"), Photo.FILTERS, ph.filter, "data-filter",
+      function (item) { ph.filter = item.id; save(); SFX.pop(); renderPhoto(); });
+    chipRow($("stickerRow"), Photo.STICKERS, null, "data-sticker",
+      function (item) {
+        var i = ph.stickers.indexOf(item.id);
+        if (i >= 0) ph.stickers.splice(i, 1); else ph.stickers.push(item.id);
+        save(); SFX.pop(); renderPhoto();
+      },
+      function (item) { return ph.stickers.indexOf(item.id) >= 0; });
+    chipRow($("aspectRow"), Photo.ASPECTS, ph.aspect, "data-aspect",
+      function (item) {
+        ph.aspect = item.id; save(); SFX.pop(); renderPhoto();
+        requestAnimationFrame(function () { pet.resize(); });
+      });
+    chipRow($("timerRow"), Photo.TIMERS, ph.timer, "data-timer",
+      function (item) { ph.timer = item.id; save(); SFX.pop(); renderPhoto(); });
+    $("photoSize").value = Math.round(ph.placement.scale * 100);
+    $("photoSizeOut").textContent = Math.round(ph.placement.scale * 100) + "%";
+    if (document.activeElement !== $("photoCaption"))
+      $("photoCaption").value = ph.caption;
+    $("photoDateStamp").checked = ph.dateStamp;
+    $("photoBurst").checked = ph.burst;
+    $("btnPhotoFlip").setAttribute("aria-pressed", String(ph.flipPadi));
+    $("btnPhotoGrid").setAttribute("aria-pressed", String(ph.grid));
+    $("btnPhotoMirror").setAttribute("aria-pressed", String(ph.mirror));
+    $("btnCamStart").hidden = !!camStream;
+    $("btnCamStop").hidden = !camStream;
+    $("btnCamFlip").hidden = !camStream;
+    var track = camTrack();
+    var caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    $("btnTorch").hidden = !(camStream && caps.torch);
+    $("btnTorch").setAttribute("aria-pressed", String(torchOn));
+    applyViewfinder();
+    renderGallery();
+  }
+  function gradientCss(bd) {
+    var layers = [];
+    if (bd.stars) {
+      var seed = 7;
+      for (var i = 0; i < 26; i++) {
+        seed = (seed * 37 + 11) % 997;
+        var x = seed % 100, y = (seed * 13) % 62;
+        layers.push("radial-gradient(circle at " + x + "% " + y +
+          "%, rgba(255,255,255,.95) 0 1.6px, transparent 2.6px)");
+      }
+    }
+    if (bd.sun) layers.push("radial-gradient(circle at 72% 30%, " + bd.sun +
+      " 0 9%, rgba(255,209,102,.35) 16%, transparent 30%)");
+    if (bd.spotlight) layers.push(
+      "radial-gradient(ellipse at 50% 34%, rgba(255,244,214,.5), transparent 58%)");
+    layers.push("linear-gradient(180deg," + bd.stops.join(",") + ")");
+    return layers.join(",");
+  }
+  function applyViewfinder() {
+    var ph = state.photo;
+    var vf = $("viewfinder");
+    vf.setAttribute("data-aspect", ph.aspect);
+    vf.setAttribute("data-frame", ph.frame);
+    $("vfFrame").setAttribute("data-frame", ph.frame);
+    var filter = Photo.filterById(ph.filter).css;
+    var video = $("photoVideo"), img = $("photoUploadImg"), bd = $("vfBackdrop");
+    video.hidden = !(ph.backdrop === "camera" && camStream);
+    video.classList.toggle("mirrored", ph.mirror);
+    video.style.filter = filter;
+    img.hidden = !(ph.backdrop === "upload" && uploadImg);
+    img.style.filter = filter;
+    var grad = Photo.isGradientBackdrop(ph.backdrop) ||
+      (ph.backdrop === "camera" && !camStream) ||
+      (ph.backdrop === "upload" && !uploadImg);
+    bd.hidden = !grad;
+    if (grad) {
+      var scene = Photo.isGradientBackdrop(ph.backdrop)
+        ? Photo.backdropById(ph.backdrop) : Photo.backdropById("studio");
+      bd.style.background = gradientCss(scene);
+      bd.style.filter = filter;
+    }
+    $("vfPet").style.filter = filter;
+    $("vfPet").classList.toggle("flipped", ph.flipPadi);
+    if (photoOpen)
+      pet.setPhotoMode(true, ph.backdrop === "room" ? "room" : "clear");
+    /* stickers overlay */
+    var wrap = $("vfStickers"); wrap.innerHTML = "";
+    ph.stickers.forEach(function (id) {
+      var st = Photo.stickerById(id);
+      if (!st) return;
+      st.spots.forEach(function (spot) {
+        var span = document.createElement("span");
+        span.innerHTML = Icons.icon(st.icon, 48);
+        span.style.cssText = "position:absolute;left:" + spot[0] * 100 +
+          "%;top:" + spot[1] * 100 + "%;width:" + spot[2] * 100 +
+          "%;color:" + st.colour + ";transform:translate(-50%,-50%)";
+        var svg = span.firstChild;
+        svg.setAttribute("width", "100%"); svg.setAttribute("height", "auto");
+        svg.style.display = "block";
+        wrap.appendChild(span);
+      });
+    });
+    var cap = $("vfCaption");
+    cap.hidden = !ph.caption;
+    cap.textContent = ph.caption;
+    $("vfGrid").hidden = !ph.grid;
+    /* soft ground shadow (not in his room: real shadows live there) */
+    var feet = Photo.feetFraction(ph.placement);
+    var shadow = $("vfShadow");
+    shadow.hidden = ph.backdrop === "room";
+    shadow.style.left = feet.x * 100 + "%";
+    shadow.style.top = feet.y * 100 + "%";
+    shadow.style.width = feet.w * 100 + "%";
+  }
+  function setBackdrop(id) {
+    state.photo.backdrop = id; save(); SFX.pop();
+    if (id === "camera" && !camStream) { renderPhoto(); startCamera(); return; }
+    if (id !== "camera" && camStream) stopCamera(true);
+    if (id === "upload" && !uploadImg)
+      photoStatus("Choose a photo below and Padi jumps into it.");
+    else if (id === "room")
+      photoStatus("His room, his rules. Pose him and shoot.");
+    else if (Photo.isGradientBackdrop(id))
+      photoStatus(Photo.backdropById(id).name + " backdrop. Drag Padi into the light.");
+    renderPhoto();
+    requestAnimationFrame(function () { pet.resize(); });
+  }
+  function applyPose(id, quiet) {
+    var pose = Photo.poseById(id);
+    state.photo.pose = pose.id; save();
+    if (!photoOpen) return;
+    pet.play(pose.action);
+    pet.setExpression(pose.expression, 6);
+    if (!quiet) SFX.pop();
+    renderPhoto();
+  }
+
+  /* ----- drag + pinch placement ----- */
+  (function bindDrag() {
+    var el = $("vfDrag"), pointers = {}, start = null;
+    function dist() {
+      var pts = Object.values(pointers);
+      return pts.length === 2
+        ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    }
+    el.addEventListener("pointerdown", function (e) {
+      el.setPointerCapture(e.pointerId);
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      start = { placement: Object.assign({}, state.photo.placement),
+        x: e.clientX, y: e.clientY, d: dist() };
+    });
+    el.addEventListener("pointermove", function (e) {
+      if (!pointers[e.pointerId] || !start) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var rect = $("viewfinder").getBoundingClientRect();
+      var aspect = Photo.aspectById(state.photo.aspect);
+      var visH = aspect.h > aspect.w ? 8.1 : 6.5;
+      var visW = visH * aspect.w / aspect.h;
+      var next = Object.assign({}, start.placement);
+      if (Object.keys(pointers).length === 2 && start.d > 0) {
+        next.scale = start.placement.scale * dist() / start.d;
+      } else {
+        next.x = start.placement.x + (e.clientX - start.x) / rect.width * visW;
+        next.y = start.placement.y - (e.clientY - start.y) / rect.height * visH;
+      }
+      state.photo.placement = Photo.clampPlacement(next);
+      pet.setPhotoPlacement(state.photo.placement);
+      $("photoSize").value = Math.round(state.photo.placement.scale * 100);
+      $("photoSizeOut").textContent = Math.round(state.photo.placement.scale * 100) + "%";
+      applyViewfinder();
+    });
+    function end(e) {
+      delete pointers[e.pointerId];
+      if (!Object.keys(pointers).length) { start = null; save(); }
+      else start = { placement: Object.assign({}, state.photo.placement),
+        x: e.clientX, y: e.clientY, d: dist() };
+    }
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("dblclick", function () { centrePadi(); });
+  })();
+  function centrePadi() {
+    state.photo.placement = Photo.clampPlacement(
+      { x: 0, y: 0, scale: state.photo.placement.scale });
+    pet.setPhotoPlacement(state.photo.placement);
+    save(); SFX.pop(); applyViewfinder();
+  }
+
+  /* ----- capture: composite backdrop + pet + stickers + frame ----- */
+  function drawBackdrop(ctx, W, H) {
+    var ph = state.photo, filter = Photo.filterById(ph.filter).css;
+    ctx.save();
+    ctx.fillStyle = "#141b33"; ctx.fillRect(0, 0, W, H);
+    var drawn = false;
+    try { ctx.filter = filter; } catch (e) {}
+    if (ph.backdrop === "camera" && camStream && $("photoVideo").videoWidth) {
+      var v = $("photoVideo");
+      var crop = Photo.coverCrop(v.videoWidth, v.videoHeight, W, H);
+      if (ph.mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(v, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, W, H);
+      drawn = true;
+    } else if (ph.backdrop === "upload" && uploadImg) {
+      var c2 = Photo.coverCrop(uploadImg.naturalWidth, uploadImg.naturalHeight, W, H);
+      ctx.drawImage(uploadImg, c2.sx, c2.sy, c2.sw, c2.sh, 0, 0, W, H);
+      drawn = true;
+    }
+    ctx.restore();
+    if (drawn || ph.backdrop === "room") return drawn;
+    /* gradient scene (also the honest fallback when camera/upload is
+       picked but not ready: the shot still works, on a studio backdrop) */
+    var bd = Photo.isGradientBackdrop(ph.backdrop)
+      ? Photo.backdropById(ph.backdrop) : Photo.backdropById("studio");
+    ctx.save();
+    try { ctx.filter = filter; } catch (e) {}
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    bd.stops.forEach(function (stop, i) {
+      g.addColorStop(i / (bd.stops.length - 1), stop);
+    });
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (bd.sun) {
+      var sun = ctx.createRadialGradient(W * .72, H * .3, 0, W * .72, H * .3, W * .34);
+      sun.addColorStop(0, bd.sun); sun.addColorStop(.35, "rgba(255,209,102,.35)");
+      sun.addColorStop(1, "rgba(255,209,102,0)");
+      ctx.fillStyle = sun; ctx.fillRect(0, 0, W, H);
+      ctx.beginPath(); ctx.arc(W * .72, H * .3, W * .085, 0, Math.PI * 2);
+      ctx.fillStyle = bd.sun; ctx.fill();
+    }
+    if (bd.stars) {
+      var seed = 7; ctx.fillStyle = "rgba(255,255,255,.95)";
+      for (var i = 0; i < 90; i++) {
+        seed = (seed * 37 + 11) % 9973;
+        var x = seed / 9973 * W, y = (seed * 13 % 9973) / 9973 * H * .72;
+        ctx.beginPath(); ctx.arc(x, y, 1 + (seed % 3), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (bd.spotlight) {
+      var spot = ctx.createRadialGradient(W / 2, H * .34, 0, W / 2, H * .34, W * .72);
+      spot.addColorStop(0, "rgba(255,244,214,.5)");
+      spot.addColorStop(1, "rgba(255,244,214,0)");
+      ctx.fillStyle = spot; ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+    return true;
+  }
+  function drawStickerShape(ctx, id, x, y, size, colour) {
+    ctx.save(); ctx.translate(x, y); ctx.fillStyle = colour;
+    ctx.strokeStyle = colour; ctx.lineWidth = size * .09;
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    var s = size / 2;
+    if (id === "hearts") {
+      ctx.beginPath();
+      ctx.moveTo(0, s * .85);
+      ctx.bezierCurveTo(-s * 1.25, -s * .1, -s * .62, -s * 1.05, 0, -s * .42);
+      ctx.bezierCurveTo(s * .62, -s * 1.05, s * 1.25, -s * .1, 0, s * .85);
+      ctx.fill();
+    } else if (id === "stars" || id === "sparkles") {
+      ctx.beginPath();
+      var points = id === "stars" ? 5 : 4;
+      for (var i = 0; i < points * 2; i++) {
+        var r = i % 2 ? s * .45 : s;
+        var a = -Math.PI / 2 + i * Math.PI / points;
+        var px = Math.cos(a) * r, py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    } else if (id === "paws") {
+      [[-.62, -.42, .3], [0, -.72, .34], [.62, -.42, .3]].forEach(function (t) {
+        ctx.beginPath();
+        ctx.ellipse(t[0] * s, t[1] * s, t[2] * s, t[2] * s * 1.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.beginPath();
+      ctx.ellipse(0, s * .42, s * .78, s * .62, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (id === "notes") {
+      ctx.beginPath(); ctx.ellipse(-s * .42, s * .62, s * .42, s * .3, -.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(s * .58, s * .38, s * .42, s * .3, -.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, s * .62); ctx.lineTo(0, -s * .78);
+      ctx.lineTo(s, -s * .98); ctx.lineTo(s, s * .38);
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -s * .78); ctx.lineTo(s, -s * .98); ctx.stroke();
+    } else if (id === "fish") {
+      ctx.beginPath();
+      ctx.moveTo(-s, 0);
+      ctx.quadraticCurveTo(-s * .2, -s * .85, s * .62, -s * .5);
+      ctx.quadraticCurveTo(s * 1.05, 0, s * .62, s * .5);
+      ctx.quadraticCurveTo(-s * .2, s * .85, -s, 0);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-s * .92, 0); ctx.lineTo(-s * 1.35, -s * .55);
+      ctx.lineTo(-s * 1.35, s * .55); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(s * .48, -s * .16, s * .11, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawFrameAndText(ctx, W, H) {
+    var ph = state.photo, frame = ph.frame;
+    var edge = Math.round(W * .035);
+    if (frame === "classic" || frame === "confetti") {
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = edge * 2;
+      ctx.strokeRect(0, 0, W, H);
+      if (frame === "confetti") {
+        var cols = ["#ff5c8f", "#ffd166", "#4fe0c0", "#5cc8ff", "#c39bff"];
+        var seed = 13;
+        for (var i = 0; i < 70; i++) {
+          seed = (seed * 41 + 17) % 9973;
+          var t = seed / 9973, side = i % 4, x, y;
+          if (side === 0) { x = t * W; y = edge * (0.3 + (seed % 40) / 100); }
+          else if (side === 1) { x = t * W; y = H - edge * (0.3 + (seed % 40) / 100); }
+          else if (side === 2) { x = edge * (0.3 + (seed % 40) / 100); y = t * H; }
+          else { x = W - edge * (0.3 + (seed % 40) / 100); y = t * H; }
+          ctx.save(); ctx.translate(x, y); ctx.rotate(seed % 3);
+          ctx.fillStyle = cols[i % cols.length];
+          ctx.fillRect(-edge * .22, -edge * .09, edge * .44, edge * .18);
+          ctx.restore();
+        }
+      }
+    } else if (frame === "polaroid") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, edge); ctx.fillRect(0, H - H * .16, W, H * .16);
+      ctx.fillRect(0, 0, edge, H); ctx.fillRect(W - edge, 0, edge, H);
+    } else if (frame === "sunset") {
+      var g = ctx.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, "#ffb84d"); g.addColorStop(.55, "#e2607a");
+      g.addColorStop(1, "#8e2a63");
+      ctx.strokeStyle = g; ctx.lineWidth = edge * 2; ctx.strokeRect(0, 0, W, H);
+    } else if (frame === "night") {
+      ctx.strokeStyle = "#141b33"; ctx.lineWidth = edge * 2; ctx.strokeRect(0, 0, W, H);
+      ctx.strokeStyle = "#ffd166"; ctx.lineWidth = Math.max(3, W * .006);
+      ctx.strokeRect(edge * 1.15, edge * 1.15, W - edge * 2.3, H - edge * 2.3);
+    } else if (frame === "film") {
+      var bar = W * .085;
+      ctx.fillStyle = "#101010";
+      ctx.fillRect(0, 0, bar, H); ctx.fillRect(W - bar, 0, bar, H);
+      ctx.fillStyle = "#f4f6ff";
+      var holes = 9, hh = H / holes;
+      for (var hI = 0; hI < holes; hI++) {
+        var hy = hI * hh + hh * .28;
+        ctx.fillRect(bar * .24, hy, bar * .52, hh * .44);
+        ctx.fillRect(W - bar * .76, hy, bar * .52, hh * .44);
+      }
+    }
+    /* caption */
+    if (ph.caption) {
+      ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      var size = Math.round(W * .058);
+      ctx.font = "800 " + size + "px system-ui, sans-serif";
+      while (ctx.measureText(ph.caption).width > W * .84 && size > 18) {
+        size -= 3; ctx.font = "800 " + size + "px system-ui, sans-serif";
+      }
+      if (frame === "polaroid") {
+        ctx.fillStyle = "#333a4a";
+        ctx.font = "600 " + size + "px 'Segoe Print','Bradley Hand',cursive";
+        ctx.fillText(ph.caption, W / 2, H - H * .08);
+      } else {
+        ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 3; ctx.fillStyle = "#ffffff";
+        ctx.fillText(ph.caption, W / 2, H - H * .055);
+      }
+      ctx.restore();
+    }
+    /* date stamp + tiny signature */
+    var now = new Date();
+    if (ph.dateStamp) {
+      ctx.save(); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+      ctx.font = "700 " + Math.round(W * .032) + "px ui-monospace, monospace";
+      ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 8;
+      ctx.fillStyle = frame === "polaroid" ? "#8a7a5c" : "#ffd9a0";
+      var label = now.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+      ctx.fillText(label, W - W * .045,
+        frame === "polaroid" ? H - H * .025 : H - H * .028);
+      ctx.restore();
+    }
+    ctx.save(); ctx.textAlign = "left";
+    ctx.font = "700 " + Math.round(W * .03) + "px system-ui, sans-serif";
+    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8;
+    ctx.fillStyle = frame === "polaroid" ? "#8a93ad" : "rgba(255,255,255,.88)";
+    ctx.fillText(state.petName, W * .045,
+      frame === "polaroid" ? H - H * .025 : H - H * .028);
+    ctx.restore();
+  }
+  function captureOnce() {
+    var ph = state.photo;
+    var size = Photo.outputSize(ph.aspect, 1280);
+    var canvas = document.createElement("canvas");
+    canvas.width = size.w; canvas.height = size.h;
+    var ctx = canvas.getContext("2d");
+    drawBackdrop(ctx, size.w, size.h);
+    if (ph.backdrop !== "room") {
+      var feet = Photo.feetFraction(ph.placement);
+      ctx.save();
+      var sg = ctx.createRadialGradient(feet.x * size.w, feet.y * size.h, 0,
+        feet.x * size.w, feet.y * size.h, feet.w * size.w * .5);
+      sg.addColorStop(0, "rgba(0,0,0,.42)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.translate(feet.x * size.w, feet.y * size.h);
+      ctx.scale(1, .16); ctx.translate(-feet.x * size.w, -feet.y * size.h);
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(feet.x * size.w, feet.y * size.h, feet.w * size.w * .5, 0, Math.PI * 2);
+      ctx.fill(); ctx.restore();
+    }
+    pet.renderer.render(pet.scene, pet.camera);
+    ctx.save();
+    try { ctx.filter = Photo.filterById(ph.filter).css; } catch (e) {}
+    if (ph.flipPadi) { ctx.translate(size.w, 0); ctx.scale(-1, 1); }
+    ctx.drawImage($("petCanvas"), 0, 0, size.w, size.h);
+    ctx.restore();
+    ph.stickers.forEach(function (id) {
+      var st = Photo.stickerById(id);
+      if (!st) return;
+      st.spots.forEach(function (spot) {
+        drawStickerShape(ctx, id, spot[0] * size.w, spot[1] * size.h,
+          spot[2] * size.w, st.colour);
+      });
+    });
+    drawFrameAndText(ctx, size.w, size.h);
+    return canvas.toDataURL("image/png");
+  }
+  function shutterFx() {
+    var flash = $("vfFlash");
+    flash.classList.remove("go"); void flash.offsetWidth;
+    flash.classList.add("go");
+    tone(1400, 900, .06, "square", .08);
+    tone(700, 420, .09, "square", .1, .07);
+  }
+  function takeShot() {
+    var url = captureOnce();
+    shutterFx();
+    gallery.unshift({ url: url, name: Photo.fileName(state.petName, new Date()) });
+    if (gallery.length > 12) gallery.pop();
+    selectedShot = 0;
+    var recorded = Photo.recordPhoto(state.photo, new Date().toDateString());
+    state.photo = recorded.state;
+    state.coins += recorded.reward.coins;
+    pet.setExpression("joyful", 3.5);
+    renderPhoto(); renderMeters();
+    gainXp(recorded.reward.xp, recorded.reward.happy);
+    save();
+    return recorded.reward;
+  }
+  function shoot(opts) {
+    opts = opts || {};
+    if (!photoOpen || shooting) return Promise.resolve(false);
+    shooting = true;
+    $("btnShutter").disabled = true;
+    var wait = opts.instant ? 0 : state.photo.timer * 1000;
+    return new Promise(function (resolve) {
+      function fire(remaining) {
+        if (remaining > 0) {
+          var count = $("vfCount");
+          count.hidden = false;
+          count.textContent = Math.ceil(remaining / 1000);
+          count.style.animation = "none"; void count.offsetWidth;
+          count.style.animation = "";
+          tone(880, 880, .12, "sine", .1);
+          photoTimers.push(setTimeout(function () { fire(remaining - 1000); }, 1000));
+          return;
+        }
+        $("vfCount").hidden = true;
+        var shots = state.photo.burst && !opts.single ? 3 : 1;
+        var faces = ["joyful", "love", "playful"];
+        var reward = null, done = 0;
+        (function burst() {
+          if (shots > 1) {
+            pet.setExpression(faces[done % faces.length], 2.5);
+            if (done > 0) pet.play(done === 1 ? "happy" : "jump");
+          }
+          photoTimers.push(setTimeout(function () {
+            reward = takeShot();
+            done++;
+            if (done < shots) { photoTimers.push(setTimeout(burst, 620)); return; }
+            shooting = false;
+            $("btnShutter").disabled = false;
+            toast(shots > 1
+              ? "Burst done. Three shots in your session below."
+              : reward && reward.coins
+                ? "Cheese! Photo saved to your session. +" + reward.coins + " coins."
+                : "Cheese! Photo saved to your session below.");
+            resolve(true);
+          }, shots > 1 && done === 0 ? 60 : 240));
+        })();
+      }
+      fire(wait);
+    });
+  }
+
+  /* ----- gallery / save / share ----- */
+  function renderGallery() {
+    var row = $("galleryRow"); row.innerHTML = "";
+    $("galleryEmpty").hidden = gallery.length > 0;
+    gallery.forEach(function (shot, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = i === selectedShot ? "selected" : "";
+      b.setAttribute("aria-label", "Photo " + (i + 1) + " from this session");
+      var img = document.createElement("img");
+      img.src = shot.url; img.alt = "";
+      b.appendChild(img);
+      b.addEventListener("click", function () {
+        selectedShot = i; SFX.pop(); renderGallery();
+      });
+      row.appendChild(b);
+    });
+    var result = $("photoResult");
+    if (selectedShot >= 0 && gallery[selectedShot]) {
+      result.hidden = false;
+      $("photoResultImg").src = gallery[selectedShot].url;
+    } else result.hidden = true;
+  }
+  function saveShot() {
+    var shot = gallery[selectedShot];
+    if (!shot) return;
+    var a = document.createElement("a");
+    a.href = shot.url; a.download = shot.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    SFX.pop(); toast("Photo saved. Looking cute, " + state.petName + ".");
+  }
+  function shareShot() {
+    var shot = gallery[selectedShot];
+    if (!shot) return;
+    fetch(shot.url).then(function (r) { return r.blob(); }).then(function (blob) {
+      var file = new File([blob], shot.name, { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file],
+          title: state.petName + " photo",
+          text: "Me and " + state.petName + ", my phone pet." });
+      }
+      saveShot();
+      toast("Sharing files is not supported here, so the photo was saved instead.");
+    }).catch(function () { /* user closed the share sheet */ });
+  }
+
+  /* ----- studio controls wiring ----- */
+  $("btnShutter").addEventListener("click", function () { shoot(); });
+  $("btnCamStart").addEventListener("click", function () {
+    state.photo.backdrop = "camera"; save(); renderPhoto(); startCamera();
+  });
+  $("btnCamStop").addEventListener("click", function () { stopCamera(false); });
+  $("btnCamFlip").addEventListener("click", function () {
+    camFacing = camFacing === "user" ? "environment" : "user";
+    SFX.pop(); startCamera();
+  });
+  $("btnTorch").addEventListener("click", function () {
+    var track = camTrack();
+    if (!track) return;
+    torchOn = !torchOn;
+    track.applyConstraints({ advanced: [{ torch: torchOn }] })
+      .then(function () { renderPhoto(); })
+      .catch(function () {
+        torchOn = false;
+        toast("Torch is not available on this camera.");
+        renderPhoto();
+      });
+  });
+  $("photoUpload").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    this.value = "";
+    if (!file) return;
+    if (uploadUrl) URL.revokeObjectURL(uploadUrl);
+    uploadUrl = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      uploadImg = img;
+      $("photoUploadImg").src = uploadUrl;
+      state.photo.backdrop = "upload"; save();
+      if (camStream) stopCamera(true);
+      photoStatus("Your photo is the backdrop. Drag Padi into it and shoot.");
+      renderPhoto();
+    };
+    img.onerror = function () {
+      toast("That picture could not be opened. Try another one.");
+    };
+    img.src = uploadUrl;
+  });
+  $("photoSize").addEventListener("input", function () {
+    state.photo.placement = Photo.clampPlacement({
+      x: state.photo.placement.x, y: state.photo.placement.y,
+      scale: parseInt(this.value, 10) / 100 });
+    pet.setPhotoPlacement(state.photo.placement);
+    $("photoSizeOut").textContent = this.value + "%";
+    applyViewfinder();
+  });
+  $("photoSize").addEventListener("change", save);
+  $("btnPhotoCentre").addEventListener("click", centrePadi);
+  $("btnPhotoFlip").addEventListener("click", function () {
+    state.photo.flipPadi = !state.photo.flipPadi;
+    save(); SFX.pop(); renderPhoto();
+  });
+  $("btnPhotoGrid").addEventListener("click", function () {
+    state.photo.grid = !state.photo.grid;
+    save(); SFX.pop(); renderPhoto();
+  });
+  $("btnPhotoMirror").addEventListener("click", function () {
+    state.photo.mirror = !state.photo.mirror;
+    save(); SFX.pop(); renderPhoto();
+  });
+  $("photoCaption").addEventListener("input", function () {
+    state.photo.caption = this.value.slice(0, 60);
+    applyViewfinder();
+  });
+  $("photoCaption").addEventListener("change", save);
+  $("photoDateStamp").addEventListener("change", function () {
+    state.photo.dateStamp = this.checked; save(); SFX.pop();
+  });
+  $("photoBurst").addEventListener("change", function () {
+    state.photo.burst = this.checked; save(); SFX.pop();
+  });
+  $("btnPhotoSave").addEventListener("click", saveShot);
+  $("btnPhotoShare").addEventListener("click", shareShot);
+  $("btnPhotoDelete").addEventListener("click", function () {
+    if (selectedShot < 0) return;
+    gallery.splice(selectedShot, 1);
+    selectedShot = gallery.length ? 0 : -1;
+    SFX.pop(); toast("Photo deleted from this session.");
+    renderGallery();
+  });
+
   /* ---------- gentle decay while open ---------- */
   setInterval(function () {
     state.meters = Brain.decayMeters(state.meters, 1 / 60);
@@ -2231,7 +3012,7 @@
   }, 60000);
 
   /* ---------- first hello ---------- */
-  renderMeters(); renderTricks(); renderMusic(); save();
+  renderMeters(); renderTricks(); renderMusic(); renderPhoto(); save();
   var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
   if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
@@ -2255,6 +3036,15 @@
         totalBeats: perf.totalBeats, hits: perf.hits, taps: perf.taps,
         combo: perf.combo, bestCombo: perf.bestCombo, score: perf.score,
         paused: perf.paused } : null;
+    } };
+  window.__padi.photo = { api: Photo, open: openPhotoStudio,
+    enter: enterPhotoStudio, exit: exitPhotoStudio, shoot: shoot,
+    capture: captureOnce, setBackdrop: setBackdrop, applyPose: applyPose,
+    startCamera: startCamera, stopCamera: stopCamera,
+    snapshot: function () {
+      return { open: photoOpen, camera: !!camStream, facing: camFacing,
+        gallery: gallery.length, selected: selectedShot,
+        settings: state.photo, pet: pet.photoState() };
     } };
   window.__padi.shop = { api: Shop, renderShop: renderShop, buyItem: buyItem,
     equipItem: equipItem, previewItem: previewItem,
