@@ -63,7 +63,13 @@ Live: https://iambangees.github.io/padi/
   tempo control, count-in, beat dots, and a tap-the-beat pad with combos
   that pay coins and XP. Every note is generated live on the device —
   melody, chords, bass and drums, no audio files.
-- **Photo mode**: snapshot PNG download.
+- **Photo studio** (Photo tab, or say "take a selfie" / "say cheese"):
+  AR-ish photos with Padi in your world — live camera (front/back, torch
+  where supported), your own uploaded picture, his room, or five backdrop
+  scenes behind the transparent 3D pet. Drag and pinch to place him, 12
+  poses, 7 frames, 7 filters, sticker sets, captions, date stamp, four
+  shapes, self-timer, burst of three, session gallery, save and share.
+  First three photos a day earn coins.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 
 ## Honest limits
@@ -74,6 +80,10 @@ Live: https://iambangees.github.io/padi/
   expressive, not a Pixar model.
 - Chat brain is rule-based personality, not a cloud AI. It never sends your
   words anywhere.
+- Photo mode is AR-ish, not true AR: Padi is a 3D overlay you drag and
+  scale by hand — he does not track faces or surfaces. Camera pictures
+  stay on the device unless you save or share them; session shots are
+  gone when the tab closes unless saved.
 
 ## Run locally
 

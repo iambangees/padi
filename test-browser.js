@@ -24,7 +24,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
   const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage",
-    "--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
+    "--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required",
+    "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const page = await browser.newPage();
   await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const errors = [];
@@ -891,6 +892,190 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       saved.music.song === "moonlight";
   }));
 
+
+
+  // Day 8 photo studio
+  await page.click('[data-panel="photo"]');
+  await sleep(450);
+  ok("photo panel opens, canvas in viewfinder, transparent pet", await page.evaluate(() => {
+    const snap = window.__padi.photo.snapshot();
+    return !document.getElementById("panel-photo").hidden &&
+      document.getElementById("petCanvas").parentElement.id === "vfPet" &&
+      snap.open && snap.pet.transparent && !snap.pet.roomVisible;
+  }));
+  ok("studio catalogue counts", await page.evaluate(() =>
+    document.querySelectorAll("#backdropRow .chip").length === 8 &&
+    document.querySelectorAll("#poseRow .chip").length === 12 &&
+    document.querySelectorAll("#frameRow .chip").length === 7 &&
+    document.querySelectorAll("#filterRow .chip").length === 7 &&
+    document.querySelectorAll("#stickerRow .chip").length === 6 &&
+    document.querySelectorAll("#aspectRow .chip").length === 4 &&
+    document.querySelectorAll("#timerRow .chip").length === 4));
+  await page.evaluate(() => document.querySelector('[data-backdrop="sunset"]').click());
+  await page.evaluate(() => document.querySelector('[data-pose="wave"]').click());
+  await sleep(500);
+  ok("sunset backdrop + wave pose", await page.evaluate(() =>
+    window.__padi.state.photo.backdrop === "sunset" &&
+    !document.getElementById("vfBackdrop").hidden &&
+    window.__padi.pet.currentAction() === "wave"));
+  await page.evaluate(() => document.getElementById("panel-photo").scrollIntoView());
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-photo.png") });
+  // drag Padi sideways, then centre him
+  const vfBox = await page.evaluate(() => {
+    const r = document.getElementById("viewfinder").getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  await page.mouse.move(vfBox.x + vfBox.w / 2, vfBox.y + vfBox.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(vfBox.x + vfBox.w / 2 + 70, vfBox.y + vfBox.h / 2 - 40, { steps: 8 });
+  await page.mouse.up();
+  await sleep(200);
+  ok("drag moves placement", await page.evaluate(() => {
+    const pl = window.__padi.state.photo.placement;
+    return pl.x > 0.4 && pl.y > 0.2;
+  }));
+  await page.evaluate(() => document.getElementById("btnPhotoCentre").click());
+  ok("centre resets placement", await page.evaluate(() => {
+    const pl = window.__padi.state.photo.placement;
+    return pl.x === 0 && pl.y === 0;
+  }));
+  // size, frame, filter, stickers, caption
+  await page.evaluate(() => {
+    const slider = document.getElementById("photoSize");
+    slider.value = 125;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-frame="polaroid"]').click();
+    document.querySelector('[data-filter="vivid"]').click();
+    document.querySelector('[data-sticker="stars"]').click();
+    const cap = document.getElementById("photoCaption");
+    cap.value = "Me and my padi";
+    cap.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await sleep(250);
+  ok("size frame filter stickers caption applied", await page.evaluate(() => {
+    const ph = window.__padi.state.photo;
+    return ph.placement.scale === 1.25 && ph.frame === "polaroid" &&
+      ph.filter === "vivid" && ph.stickers.includes("stars") &&
+      ph.stickers.includes("hearts") &&
+      document.getElementById("vfCaption").textContent === "Me and my padi" &&
+      document.querySelectorAll("#vfStickers span").length >= 7;
+  }));
+  const coinsBeforePhoto = await page.evaluate(() => window.__padi.state.coins);
+  await page.evaluate(() => window.__padi.photo.shoot({ instant: true, single: true }));
+  await sleep(300);
+  ok("shot lands in gallery with reward", await page.evaluate((before) => {
+    const snap = window.__padi.photo.snapshot();
+    const img = document.getElementById("photoResultImg");
+    return snap.gallery === 1 && snap.settings.photos >= 1 &&
+      window.__padi.state.coins >= before + 5 &&
+      snap.settings.coinsEarned === 5 &&
+      !document.getElementById("photoResult").hidden &&
+      img.src.indexOf("data:image/png") === 0 && img.src.length > 30000;
+  }, coinsBeforePhoto));
+  const shotPixels = await page.evaluate(() => new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = 90; c.height = 112;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0, 90, 112);
+      const d = g.getImageData(0, 0, 90, 112).data;
+      const colours = new Set();
+      for (let i = 0; i < d.length; i += 16)
+        colours.add(d[i] + "," + d[i + 1] + "," + d[i + 2]);
+      const corner = g.getImageData(2, 2, 1, 1).data;
+      resolve({ colours: colours.size, w: img.naturalWidth, h: img.naturalHeight,
+        cornerWhite: corner[0] > 240 && corner[1] > 240 && corner[2] > 240 });
+    };
+    img.src = document.getElementById("photoResultImg").src;
+  }));
+  ok("composite is rich 1024x1280 with polaroid corner",
+    shotPixels.colours > 40 && shotPixels.w === 1024 && shotPixels.h === 1280 &&
+    shotPixels.cornerWhite, JSON.stringify(shotPixels));
+  await page.evaluate(() => document.getElementById("photoResult").scrollIntoView());
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-photo-result.png") });
+  // burst of three
+  await page.evaluate(() => {
+    document.getElementById("photoBurst").click();
+    document.querySelector('[data-frame="confetti"]').click();
+  });
+  await page.evaluate(() => window.__padi.photo.shoot({ instant: true }));
+  await sleep(250);
+  ok("burst adds three shots", await page.evaluate(() =>
+    window.__padi.photo.snapshot().gallery === 4));
+  await page.evaluate(() => document.getElementById("photoBurst").click());
+  // live camera (fake device in the test browser)
+  await page.evaluate(() => document.querySelector('[data-backdrop="camera"]').click());
+  await page.waitForFunction(() => window.__padi.photo.snapshot().camera,
+    { timeout: 8000 });
+  await sleep(600);
+  ok("live camera behind Padi", await page.evaluate(() => {
+    const v = document.getElementById("photoVideo");
+    return !v.hidden && v.videoWidth > 0 && v.classList.contains("mirrored") &&
+      window.__padi.photo.snapshot().pet.transparent;
+  }));
+  await page.evaluate(() => document.getElementById("viewfinder").scrollIntoView());
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-photo-camera.png") });
+  await page.evaluate(() => document.getElementById("btnCamFlip").click());
+  await page.waitForFunction(() =>
+    window.__padi.photo.snapshot().camera &&
+    window.__padi.photo.snapshot().facing === "environment", { timeout: 8000 });
+  ok("camera flips to back", true);
+  await page.evaluate(() => window.__padi.photo.shoot({ instant: true, single: true }));
+  ok("camera shot captured", await page.evaluate(() =>
+    window.__padi.photo.snapshot().gallery === 5));
+  // upload backdrop
+  const uploadInput = await page.$("#photoUpload");
+  await uploadInput.uploadFile(path.join(__dirname, "test-screenshot-home.png"));
+  await page.waitForFunction(() =>
+    window.__padi.state.photo.backdrop === "upload" &&
+    !document.getElementById("photoUploadImg").hidden, { timeout: 8000 });
+  ok("uploaded photo becomes backdrop, camera stopped", await page.evaluate(() =>
+    !window.__padi.photo.snapshot().camera));
+  // room backdrop brings the 3D room back
+  await page.evaluate(() => document.querySelector('[data-backdrop="room"]').click());
+  await sleep(350);
+  ok("room backdrop restores room", await page.evaluate(() => {
+    const pet = window.__padi.photo.snapshot().pet;
+    return pet.roomVisible && !pet.transparent;
+  }));
+  // self timer counts down then shoots
+  await page.evaluate(() => document.querySelector('[data-timer="3"]').click());
+  const galleryBeforeTimer = await page.evaluate(() =>
+    window.__padi.photo.snapshot().gallery);
+  const timerShoot = page.evaluate(() => window.__padi.photo.shoot());
+  await sleep(500);
+  ok("timer countdown shows", await page.evaluate(() =>
+    !document.getElementById("vfCount").hidden &&
+    /^[123]$/.test(document.getElementById("vfCount").textContent)));
+  await timerShoot;
+  ok("timer shot lands", await page.evaluate((before) =>
+    window.__padi.photo.snapshot().gallery === before + 1, galleryBeforeTimer));
+  await page.evaluate(() => document.querySelector('[data-timer="0"]').click());
+  // leaving the studio puts the canvas and room back
+  await page.click('[data-panel="chat"]');
+  await sleep(400);
+  ok("exit restores stage canvas", await page.evaluate(() =>
+    document.getElementById("petCanvas").parentElement.id === "stage" &&
+    !window.__padi.photo.snapshot().open &&
+    window.__padi.photo.snapshot().pet.roomVisible));
+  // chat opens the studio posed
+  const selfieReply = await page.evaluate(() =>
+    window.__padi.handleChat("take a selfie", true).text);
+  await sleep(600);
+  ok("chat selfie opens studio", await page.evaluate(() =>
+    !document.getElementById("panel-photo").hidden &&
+    document.getElementById("petCanvas").parentElement.id === "vfPet"), selfieReply);
+  await page.click('[data-panel="chat"]');
+  await sleep(300);
+  ok("photo settings persisted", await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("padi-v1"));
+    return saved.photo && saved.photo.photos >= 6 &&
+      saved.photo.frame === "confetti" && saved.photo.caption === "Me and my padi";
+  }));
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>

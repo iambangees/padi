@@ -106,6 +106,18 @@
     drum: '<ellipse cx="12" cy="7.5" rx="8" ry="3"/><path d="M4 7.5V16c0 1.7 3.6 3 8 3s8-1.3 8-3V7.5"/><path d="M4 12l5.3 3L12 12l2.7 3L20 12"/><path d="M5.5 2.8L10 6M18.5 2.8L14 6"/>',
     pause: '<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>',
     tap: '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.8" opacity=".55"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 17.5l4.7-4.7 3.3 3.3 2.8-2.8 4.2 4.2"/>',
+    switchCam: '<path d="M20 9a8 8 0 0 0-14.5-2M4 15a8 8 0 0 0 14.5 2"/><path d="M20 4v5h-5M4 20v-5h5"/><circle cx="12" cy="12" r="2.6"/>',
+    grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
+    share: '<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.3 10.8l6.9-4M8.3 13.2l6.9 4"/>',
+    upload: '<path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M4 20h16"/>',
+    burst: '<rect x="7" y="7" width="13" height="13" rx="2.5"/><path d="M17 7V5.5A1.5 1.5 0 0 0 15.5 4H5.5A1.5 1.5 0 0 0 4 5.5v10A1.5 1.5 0 0 0 5.5 17H7"/>',
+    frame: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><rect x="7.5" y="7.5" width="9" height="9" rx="1"/>',
+    film: '<rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8.5 3.5v17M15.5 3.5v17M4 8h4.5M4 12h4.5M4 16h4.5M15.5 8H20M15.5 12H20M15.5 16H20"/>',
+    flash: '<path d="M9 3h6l1 5H8L9 3z"/><path d="M8.5 8h7l-.8 12a1.5 1.5 0 0 1-1.5 1.4h-2.4A1.5 1.5 0 0 1 9.3 20L8.5 8z"/><path d="M10.5 12.5h3"/>',
+    caption: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M7 15.5h6M7 12h10"/>',
+    expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+    aperture: '<circle cx="12" cy="12" r="9"/><path d="M14.5 5.5L9 14M19 9.5H10.5M16.5 18.5L11 10M9.5 18.5L15 10M5 14.5h8.5M7.5 5.5L13 14"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.8" cy="6" r=".8" fill="currentColor"/><circle cx="4.8" cy="12" r=".8" fill="currentColor"/><circle cx="4.8" cy="18" r=".8" fill="currentColor"/>'
   };
   function icon(name, size) {

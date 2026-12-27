@@ -169,6 +169,12 @@
     this.eyeScaleSmooth = 1;
     this.prevRootY = 0; this.velY = 0; this.wasAirborne = false;
     this.actionWeight = 0; this.puffs = [];
+    /* Day 8 photo studio: transparent overlay placement. photoBg is
+       "room" (his 3D room shows) or "clear" (camera / picture /
+       gradient behind him). Placement moves/scales the whole pet. */
+    this.photoMode = false; this.photoBg = "room";
+    this.photoPlacement = { x: 0, y: 0, scale: 1 };
+    this._prePhoto = null;
     this.running = false;
     this.clock = new T.Clock();
     this.elapsed = 0;
@@ -184,7 +190,8 @@
   }
 
   PadiPet.prototype._build = function () {
-    var renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true });
+    var renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -574,7 +581,11 @@
     }
 
     this._buildOutfits(head, body);
-    this.scene.add(root);
+    /* Day 8: placement group lets the photo studio drag/scale Padi
+       without fighting the animation rig, which owns root. */
+    this.placement = new T.Group();
+    this.placement.add(root);
+    this.scene.add(this.placement);
   };
 
   /* Day 6 shop wardrobe: combinable slots (hat / eyes / neck / body).
@@ -950,8 +961,12 @@
   };
   PadiPet.prototype.setRoom = function (name) {
     var r = ROOMS[name] || ROOMS.living;
-    this.scene.background.setHex(r.bg);
-    this.scene.fog.color.setHex(r.fog);
+    if (!this.scene.background) this.scene.background = new T.Color(r.bg);
+    else this.scene.background.setHex(r.bg);
+    if (this.scene.fog) this.scene.fog.color.setHex(r.fog);
+    if (this.photoMode && this.photoBg === "clear") {
+      this.scene.background = null; this.scene.fog = null;
+    }
     this.wallMat.color.setHex(r.wall);
     this.floorMat.color.setHex(r.floor);
     this.rugMat.color.setHex(r.rug);
@@ -1105,6 +1120,55 @@
   PadiPet.prototype.snapshot = function () {
     this.renderer.render(this.scene, this.camera);
     return this.canvas.toDataURL("image/png");
+  };
+  /* Day 8 photo studio. setPhotoMode(true, "clear") hides the room and
+     makes the canvas transparent so the camera / picture / gradient
+     behind him shows through; "room" keeps his 3D room as backdrop.
+     Leaving photo mode restores room, fog, position and placement. */
+  PadiPet.prototype.setPhotoMode = function (on, bg) {
+    if (on && !this.photoMode) {
+      this._prePhoto = { x: this.pos.x, z: this.pos.z };
+      this.pos = { x: 0, z: 0.2 };
+      this.target = null; this.commandedWalk = false;
+      if (this.perfActive) this.stopPerformance();
+    }
+    this.photoMode = !!on;
+    if (on) this.photoBg = bg === "room" ? "room" : "clear";
+    var clear = this.photoMode && this.photoBg === "clear";
+    this.roomGroup.visible = !clear;
+    if (clear) { this.scene.background = null; this.scene.fog = null; }
+    else {
+      var r = ROOMS[this.roomName] || ROOMS.living;
+      this.scene.background = new T.Color(r.bg);
+      this.scene.fog = new T.Fog(r.fog, 14, 26);
+    }
+    if (!on) {
+      this.setPhotoPlacement({ x: 0, y: 0, scale: 1 });
+      if (this._prePhoto) { this.pos = this._prePhoto; this._prePhoto = null; }
+      this.pauseTimer = Math.max(this.pauseTimer, 1.2);
+    }
+    this.resize();
+    return this.photoState();
+  };
+  PadiPet.prototype.setPhotoPlacement = function (p) {
+    p = p || {};
+    var c = {
+      x: Math.max(-2.4, Math.min(2.4, isFinite(p.x) ? p.x : 0)),
+      y: Math.max(-1.5, Math.min(1.9, isFinite(p.y) ? p.y : 0)),
+      scale: Math.max(0.45, Math.min(1.8, isFinite(p.scale) ? p.scale : 1))
+    };
+    this.photoPlacement = c;
+    if (this.placement) {
+      this.placement.position.set(c.x, c.y, 0);
+      this.placement.scale.set(c.scale, c.scale, c.scale);
+    }
+    return c;
+  };
+  PadiPet.prototype.photoState = function () {
+    return { on: this.photoMode, bg: this.photoBg,
+      placement: Object.assign({}, this.photoPlacement),
+      roomVisible: this.roomGroup.visible,
+      transparent: this.scene.background === null };
   };
   PadiPet.prototype.resize = function () {
     var parent = this.canvas.parentElement;
@@ -1350,6 +1414,16 @@
      Pauses while a trick plays; turns with limited yaw so the face
      stays mostly to camera; arrival -> idle pause -> next stroll. */
   PadiPet.prototype._updateLocomotion = function (dt) {
+    if (this.photoMode) {
+      /* posed for the camera: no wandering off mid-shot */
+      this.target = null; this.commandedWalk = false;
+      this.walkSpeed = Anim.damp(this.walkSpeed, 0, 6, dt);
+      if (this.walkSpeed < 0.01) this.walkSpeed = 0;
+      this.heading = Anim.damp(this.heading, 0, 4, dt);
+      this.turnRate = 0;
+      if (this.hopT > 0) this.hopT = Math.max(0, this.hopT - dt);
+      return;
+    }
     var preset = Anim.movementPreset(this.movement);
     var busy = !!this.action || !!this.performance;
     if (!this.target && !busy && this.movement !== "stay") {
@@ -1617,8 +1691,9 @@
     this.head.rotation.z += this.headLag.x;
 
     /* gentle camera follow so walks stay framed with parallax */
-    this.camera.position.x = Anim.damp(this.camera.position.x, this.pos.x * 0.34, 2.4, dt);
-    this.camera.lookAt(this.pos.x * 0.52, 1.9, 0);
+    var camX = this.photoMode ? 0 : this.pos.x;
+    this.camera.position.x = Anim.damp(this.camera.position.x, camX * 0.34, 2.4, dt);
+    this.camera.lookAt(camX * 0.52, 1.9, 0);
 
     // floating notes / hearts / bubbles / puffs drift
     var self = this;
@@ -1652,15 +1727,17 @@
         Math.sin(t * 5 + s.userData.angle) * 0.12, this.pos.z + Math.sin(s.userData.angle) * 0.4);
     }, this);
     if (this.zzz.visible) {
-      this.zzz.position.set(this.pos.x + 1.2, 4.3 + Math.sin(t * 1.6) * 0.14, this.pos.z + 0.5);
+      this.zzz.position.set(this.pos.x + 1.2 + (this.photoMode ? this.photoPlacement.x : 0), 4.3 + (this.photoMode ? this.photoPlacement.y : 0) + Math.sin(t * 1.6) * 0.14, this.pos.z + 0.5);
       var zs = 1 + Math.sin(t * 1.6) * 0.12;
       this.zzz.scale.set(1.1 * zs, 1.1 * zs, 1);
     }
     /* props that live in scene space follow Padi */
-    this.foodProp.position.set(this.pos.x, 0.32, this.pos.z + 1.55);
-    this.bubbleGroup.position.set(this.pos.x, 0, this.pos.z);
-    this.hearts.position.set(this.pos.x, 0, this.pos.z);
-    this.dizzy.position.y = 4.35;
+    var po = this.photoMode ? this.photoPlacement : { x: 0, y: 0 };
+    this.foodProp.position.set(this.pos.x + po.x, 0.32 + po.y, this.pos.z + 1.55);
+    this.bubbleGroup.position.set(this.pos.x + po.x, po.y, this.pos.z);
+    this.hearts.position.set(this.pos.x + po.x, po.y, this.pos.z);
+    this.dizzy.position.x = po.x;
+    this.dizzy.position.y = 4.35 + po.y;
   };
 
   PadiPet.prototype._spawnNote = function () {

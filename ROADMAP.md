@@ -106,6 +106,25 @@ polish pass before done.
   interrupt the show. Tests 276 unit + 105 browser. SW padi-v9.
   Honest limit: synthesized singing voice, not a recorded singer; real
   speaker/mic feel on his phone still the live proof.
-- [ ] **Day 8 — Camera AR-ish photo mode**
+- [x] **Day 8 — Camera AR-ish photo mode** (2026-12-27): photo studio in
+  a new Photo tab (site/photo.js pure logic) — 8 backdrops behind the
+  transparent 3D pet (live camera front/back with torch where supported
+  and mirror toggle, uploaded picture, his room, sunset/meadow/
+  starlight/candy/studio scenes), drag + pinch placement with soft
+  ground shadow, size slider, mirror Padi, rule-of-thirds grid, 12
+  poses, 7 frames (polaroid with caption band, confetti, film strip...),
+  7 filters, 6 drawn sticker sets, caption + date stamp + signature,
+  4 shapes (4:5/1:1/9:16/16:9 at 1280px), self-timer 3/5/10s with
+  countdown beeps, burst of 3 with changing faces, flash + shutter
+  sound, session gallery with save/share/delete, first-3-photos-daily
+  coin rewards, settings + record persisted. Camera starts only on an
+  explicit tap/chat ask and stops on tab exit or page hide; denied/no
+  camera falls back honestly to room/upload/scenes. Chat: "take a
+  selfie", "say cheese", "make we snap", "jump photo" (Pidgin replies
+  too); action-bar Photo opens the studio. Tests 308 unit + 124 browser
+  (fake camera device covers the live path). SW padi-v10.
+  Honest limit: AR-ish overlay, not true AR — he is dragged/scaled by
+  hand, no face/surface tracking; real camera feel on his phone is the
+  live proof, and session shots need saving before the tab closes.
 - [ ] **Day 9 — Routines / reminders**
 - [ ] **Day 10 — Hardening / perf**

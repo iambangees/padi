@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, poses for photos with your camera behind him, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -103,6 +103,7 @@
     <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
     <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
     <button role="tab" class="tab" data-panel="music" aria-selected="false"><span data-icon="disc" data-size="18"></span>Music</button>
+    <button role="tab" class="tab" data-panel="photo" aria-selected="false"><span data-icon="camera" data-size="18"></span>Photo</button>
     <button role="tab" class="tab" data-panel="games" aria-selected="false"><span data-icon="gamepad" data-size="18"></span>Games</button>
     <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
   </nav>
@@ -210,6 +211,103 @@
       <output id="tempoOut" for="tempoSlider">100%</output>
     </div>
     <p class="hint">Every note is made live on your phone: melody, chords, bass and drums, no audio files. Ask in chat too: sing the lullaby, dance the spin cycle, stop the music.</p>
+  </section>
+
+  <section class="panel" id="panel-photo" role="tabpanel" hidden>
+    <div class="games-head">
+      <div>
+        <h2><span data-icon="camera" data-size="18"></span> Photo studio</h2>
+        <p class="hint">Put Padi in your world: live camera, your own photo, his room or a backdrop scene. Drag him into place, pinch or slide to size him, pick a pose and shoot.</p>
+      </div>
+      <div class="games-stats" id="photoStats" aria-label="Your photo record"></div>
+    </div>
+
+    <div class="viewfinder" id="viewfinder">
+      <video id="photoVideo" playsinline muted hidden aria-label="Camera preview"></video>
+      <img id="photoUploadImg" alt="" hidden>
+      <div class="vf-backdrop" id="vfBackdrop" hidden></div>
+      <div class="vf-shadow" id="vfShadow" aria-hidden="true"></div>
+      <div class="vf-pet" id="vfPet"></div>
+      <div class="vf-stickers" id="vfStickers" aria-hidden="true"></div>
+      <div class="vf-grid" id="vfGrid" aria-hidden="true"></div>
+      <div class="vf-frame" id="vfFrame" aria-hidden="true"></div>
+      <div class="vf-caption" id="vfCaption" hidden></div>
+      <div class="vf-drag" id="vfDrag" aria-label="Drag to move Padi. Pinch to resize him."></div>
+      <div class="vf-count" id="vfCount" hidden aria-live="assertive"></div>
+      <div class="vf-flash" id="vfFlash" aria-hidden="true"></div>
+      <div class="vf-status" id="vfStatus">Pick a backdrop, then shoot. Camera only starts when you tap it.</div>
+    </div>
+
+    <div class="shutter-row">
+      <button class="btn-secondary" id="btnCamFlip" type="button" hidden><span data-icon="switchCam" data-size="18"></span> Flip</button>
+      <button class="shutter" id="btnShutter" type="button" aria-label="Take photo"><span data-icon="aperture" data-size="30"></span></button>
+      <button class="btn-secondary" id="btnTorch" type="button" hidden><span data-icon="flash" data-size="18"></span> Torch</button>
+    </div>
+    <p class="hint shutter-hint" id="shutterHint">Say cheese. First three photos each day earn coins.</p>
+
+    <h3>Backdrop</h3>
+    <div class="chip-row" id="backdropRow" role="radiogroup" aria-label="Photo backdrop"></div>
+    <p class="hint" id="backdropHint"></p>
+    <div class="voice-actions">
+      <button class="btn-secondary" id="btnCamStart" type="button"><span data-icon="camera" data-size="17"></span> Start camera</button>
+      <button class="btn-secondary" id="btnCamStop" type="button" hidden><span data-icon="stop" data-size="17"></span> Stop camera</button>
+      <label class="btn-secondary file-btn"><span data-icon="upload" data-size="17"></span> Choose a photo
+        <input id="photoUpload" type="file" accept="image/*" hidden>
+      </label>
+    </div>
+
+    <h3>Pose</h3>
+    <div class="chip-row" id="poseRow" role="radiogroup" aria-label="Photo pose"></div>
+
+    <h3>Place him</h3>
+    <div class="pitch-row">
+      <label for="photoSize"><span data-icon="expand" data-size="18"></span> Size</label>
+      <input id="photoSize" type="range" min="45" max="180" step="1" value="100">
+      <output id="photoSizeOut" for="photoSize">100%</output>
+    </div>
+    <div class="voice-actions">
+      <button class="btn-ghost" id="btnPhotoCentre" type="button"><span data-icon="target" data-size="16"></span> Centre him</button>
+      <button class="btn-ghost" id="btnPhotoFlip" type="button" aria-pressed="false"><span data-icon="flip" data-size="16"></span> Mirror Padi</button>
+      <button class="btn-ghost" id="btnPhotoGrid" type="button" aria-pressed="true"><span data-icon="grid" data-size="16"></span> Grid</button>
+      <button class="btn-ghost" id="btnPhotoMirror" type="button" aria-pressed="true"><span data-icon="switchCam" data-size="16"></span> Mirror camera</button>
+    </div>
+
+    <h3>Frame</h3>
+    <div class="chip-row" id="frameRow" role="radiogroup" aria-label="Photo frame"></div>
+    <h3>Filter</h3>
+    <div class="chip-row" id="filterRow" role="radiogroup" aria-label="Photo filter"></div>
+    <h3>Stickers</h3>
+    <div class="chip-row" id="stickerRow" aria-label="Photo stickers"></div>
+    <h3>Shape</h3>
+    <div class="chip-row" id="aspectRow" role="radiogroup" aria-label="Photo shape"></div>
+
+    <h3>Caption</h3>
+    <div class="caption-row">
+      <span data-icon="caption" data-size="18"></span>
+      <input id="photoCaption" type="text" maxlength="60" placeholder="Write on the photo... e.g. Me and my padi" aria-label="Photo caption">
+    </div>
+    <label class="toggle-row"><input type="checkbox" id="photoDateStamp" checked> <span>Date stamp</span>
+      <span class="hint">Little date in the corner</span></label>
+
+    <h3>Timer and burst</h3>
+    <div class="chip-row" id="timerRow" role="radiogroup" aria-label="Self timer"></div>
+    <label class="toggle-row"><input type="checkbox" id="photoBurst"> <span>Burst of 3</span>
+      <span class="hint">Three shots, three faces</span></label>
+
+    <div class="photo-result" id="photoResult" hidden>
+      <h3>Your shot</h3>
+      <img id="photoResultImg" alt="Your photo with Padi">
+      <div class="voice-actions">
+        <button class="btn-primary" id="btnPhotoSave" type="button"><span data-icon="download" data-size="17"></span> Save photo</button>
+        <button class="btn-secondary" id="btnPhotoShare" type="button"><span data-icon="share" data-size="17"></span> Share</button>
+        <button class="btn-ghost" id="btnPhotoDelete" type="button"><span data-icon="trash" data-size="16"></span> Delete</button>
+      </div>
+    </div>
+
+    <h3>This session</h3>
+    <p class="hint" id="galleryEmpty">Shots you take appear here. Save the ones you love: they live in this session only until you save or share them.</p>
+    <div class="gallery-row" id="galleryRow" aria-label="Photos from this session"></div>
+    <p class="hint">Honest note: this is AR-ish, not magic AR. Padi is a 3D overlay you drag and scale yourself, so he will not track your face or stand on real surfaces by himself. Camera pictures never leave your phone unless you save or share them.</p>
   </section>
   <section class="panel" id="panel-games" role="tabpanel" hidden>
     <div id="gamesHub">
@@ -327,6 +425,7 @@
 <script src="anim.js"></script>
 <script src="face.js"></script>
 <script src="music.js"></script>
+<script src="photo.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

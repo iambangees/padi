@@ -6,6 +6,7 @@ const Face = require("./site/face.js");
 const Games = require("./site/games.js");
 const Shop = require("./site/shop.js");
 const Music = require("./site/music.js");
+const Photo = require("./site/photo.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -781,6 +782,99 @@ ok("level gates exist", Music.songById("champion").level === 3 &&
   Music.songById("sunshine").level === 1);
 ok("help mentions studio", /sing-along studio/.test(
   Brain.chatReply("what can you do", ctx).text));
+
+
+
+// Day 8 photo studio: catalogue, crop maths, placement, rewards, chat
+ok("eight backdrops seven frames seven filters",
+  Photo.BACKDROPS.length === 8 && Photo.FRAMES.length === 7 &&
+  Photo.FILTERS.length === 7);
+ok("twelve poses six sticker sets four shapes",
+  Photo.POSES.length === 12 && Photo.STICKERS.length === 6 &&
+  Photo.ASPECTS.length === 4 && Photo.TIMERS.length === 4);
+ok("backdrop ids unique", new Set(Photo.BACKDROPS.map(b => b.id)).size === 8);
+ok("pose ids unique", new Set(Photo.POSES.map(p2 => p2.id)).size === 12);
+ok("every pose has action+face+icon",
+  Photo.POSES.every(p2 => p2.action && p2.expression && p2.icon));
+ok("gradient backdrops carry stops",
+  Photo.BACKDROPS.filter(b => Photo.isGradientBackdrop(b.id))
+    .every(b => b.stops.length >= 4));
+ok("camera room upload are not gradients",
+  !Photo.isGradientBackdrop("camera") && !Photo.isGradientBackdrop("room") &&
+  !Photo.isGradientBackdrop("upload"));
+ok("unknown ids fall back",
+  Photo.backdropById("nope").id === "camera" &&
+  Photo.frameById("nope").id === "none" &&
+  Photo.filterById("nope").id === "none" &&
+  Photo.poseById("nope").id === "wave" &&
+  Photo.stickerById("nope") === null);
+ok("output size portrait", (() => { const o = Photo.outputSize("portrait");
+  return o.w === 1024 && o.h === 1280; })());
+ok("output size wide", (() => { const o = Photo.outputSize("wide");
+  return o.w === 1280 && o.h === 720; })());
+ok("output size story", (() => { const o = Photo.outputSize("story");
+  return o.w === 720 && o.h === 1280; })());
+let crop = Photo.coverCrop(1280, 720, 1024, 1280);
+ok("cover crop landscape into portrait",
+  Math.abs(crop.sh - 720) < 0.01 && Math.abs(crop.sw - 576) < 0.01 &&
+  Math.abs(crop.sx - 352) < 0.01 && crop.sy === 0, JSON.stringify(crop));
+crop = Photo.coverCrop(600, 1200, 1280, 720);
+ok("cover crop portrait into wide",
+  Math.abs(crop.sw - 600) < 0.01 && Math.abs(crop.sh - 337.5) < 0.01 &&
+  crop.sx === 0 && Math.abs(crop.sy - 431.25) < 0.01, JSON.stringify(crop));
+ok("cover crop same aspect keeps all", (() => {
+  const c = Photo.coverCrop(800, 1000, 1024, 1280);
+  return c.sx === 0 && c.sy === 0 && c.sw === 800 && c.sh === 1000; })());
+ok("cover crop junk safe", Photo.coverCrop(0, 0, 100, 100).sw === 0);
+let placed = Photo.clampPlacement({ x: 99, y: -99, scale: 9 });
+ok("placement clamped", placed.x === 2.4 && placed.y === -1.5 && placed.scale === 1.8);
+ok("placement junk defaults",
+  JSON.stringify(Photo.clampPlacement(null)) === JSON.stringify({ x: 0, y: 0, scale: 1 }));
+let feet = Photo.feetFraction({ x: 0, y: 0, scale: 1 });
+ok("feet centred low", feet.x === 0.5 && feet.y > 0.8 && feet.w === 0.34);
+ok("feet follow placement",
+  Photo.feetFraction({ x: 1, y: 1, scale: 1 }).x > feet.x &&
+  Photo.feetFraction({ x: 1, y: 1, scale: 1 }).y < feet.y);
+let ph = Photo.normalisePhoto({ backdrop: "nope", frame: "polaroid",
+  filter: "vivid", aspect: "story", pose: "jump",
+  stickers: ["stars", "bogus", "hearts"], timer: 7, caption: "x".repeat(90),
+  placement: { x: 9, y: 0, scale: 1 }, photos: -3 });
+ok("normalise photo repairs junk",
+  ph.backdrop === "camera" && ph.frame === "polaroid" && ph.filter === "vivid" &&
+  ph.aspect === "story" && ph.pose === "jump" &&
+  JSON.stringify(ph.stickers) === JSON.stringify(["stars", "hearts"]) &&
+  ph.timer === 0 && ph.caption.length === 60 && ph.placement.x === 2.4 &&
+  ph.photos === 0 && ph.grid === true && ph.mirror === true);
+ok("first three photos pay coins",
+  Photo.rewardFor(0).coins === 5 && Photo.rewardFor(2).coins === 5 &&
+  Photo.rewardFor(3).coins === 0 && Photo.rewardFor(9).xp === 4);
+let rec1 = Photo.recordPhoto(Photo.normalisePhoto(null), "Mon Jan 01 2027");
+ok("record first photo", rec1.state.photos === 1 &&
+  rec1.state.photosToday === 1 && rec1.reward.coins === 5 &&
+  rec1.state.coinsEarned === 5);
+let recDay = Photo.recordPhoto(
+  Object.assign({}, rec1.state, { photosToday: 3 }), "Tue Jan 02 2027");
+ok("new day resets daily count", recDay.state.photosToday === 1 &&
+  recDay.reward.coins === 5 && recDay.state.photos === 2);
+ok("photo file name", Photo.fileName("Padi", new Date(2026, 11, 27, 9, 5, 3)) ===
+  "padi-photo-20261227-090503.png");
+ok("parse take a selfie", Photo.parsePhotoRequest("take a selfie").type === "open");
+ok("parse say cheese", Photo.parsePhotoRequest("say cheese").type === "open");
+ok("parse pidgin snap", Photo.parsePhotoRequest("make we snap").type === "open");
+ok("parse pose photo", (() => { const r = Photo.parsePhotoRequest("jump photo");
+  return r.type === "pose" && r.id === "jump"; })());
+ok("parse photo dance pose", (() => {
+  const r = Photo.parsePhotoRequest("take a dance photo");
+  return r.type === "pose" && r.id === "dance"; })());
+ok("parse leaves memory talk alone",
+  Photo.parsePhotoRequest("my favourite picture is the beach") === null &&
+  Photo.parsePhotoRequest("remember that picture") === null);
+ok("parse ignores normal chat",
+  Photo.parsePhotoRequest("tell me a joke") === null &&
+  Photo.parsePhotoRequest("i like pictures of cats") === null &&
+  Photo.parsePhotoRequest("") === null);
+ok("help mentions photo studio",
+  /photo studio/.test(Brain.chatReply("what can you do", ctx).text));
 
 
 console.log("\n" + pass + " passed, " + fail + " failed");
