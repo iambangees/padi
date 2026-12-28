@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, poses for photos with your camera behind him, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, poses for photos with your camera behind him, keeps your daily routine and rings your reminders, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -69,6 +69,7 @@
     <button class="act" id="btnMusic"><span data-icon="disc" data-size="24"></span>Music</button>
     <button class="act" id="btnGames"><span data-icon="gamepad" data-size="24"></span>Games</button>
     <button class="act" id="btnPhoto"><span data-icon="camera" data-size="24"></span>Photo</button>
+    <button class="act" id="btnDay"><span data-icon="bell" data-size="24"></span>Day</button>
   </nav>
 
   <section class="voice-card" id="voiceCard" hidden>
@@ -106,6 +107,7 @@
     <button role="tab" class="tab" data-panel="photo" aria-selected="false"><span data-icon="camera" data-size="18"></span>Photo</button>
     <button role="tab" class="tab" data-panel="games" aria-selected="false"><span data-icon="gamepad" data-size="18"></span>Games</button>
     <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
+    <button role="tab" class="tab" data-panel="day" aria-selected="false"><span data-icon="calendar" data-size="18"></span>Day</button>
   </nav>
 
   <section class="panel" id="panel-chat" role="tabpanel" hidden>
@@ -414,8 +416,70 @@
     <button class="btn-secondary" id="btnSaveNames"><span data-icon="check" data-size="18"></span> Save names</button>
   </section>
 
+  <section class="panel" id="panel-day" role="tabpanel" hidden>
+    <div class="games-head">
+      <div>
+        <h2><span data-icon="calendar" data-size="18"></span> Routines and reminders</h2>
+        <p class="hint">Padi keeps your day: a care routine you tick by doing, and reminders he rings for you. Ask in chat too: remind me to drink water at 6pm.</p>
+      </div>
+      <div class="games-stats" id="dayStats" aria-label="Your routine record"></div>
+    </div>
+
+    <div class="next-reminder" id="nextReminder" hidden></div>
+
+    <h3>Today with Padi</h3>
+    <div class="care-progress">
+      <div class="bar care-bar"><i id="careBar"></i></div>
+      <span id="careLabel">0 of 8 done</span>
+    </div>
+    <div class="week-dots" id="weekDots" aria-label="Your last seven days"></div>
+    <p class="hint" id="careHint">Half the routine earns 10 coins. All eight earns 25 coins and bonus XP. Tap anything to go do it.</p>
+    <div class="care-grid" id="careGrid"></div>
+
+    <h3>Your reminders</h3>
+    <p class="hint" id="reminderEmpty">No reminders yet. Add one below, tap a quick idea, or tell Padi in chat: remind me in 10 minutes to stretch.</p>
+    <div class="reminder-list" id="reminderList"></div>
+
+    <h3>Add a reminder</h3>
+    <div class="reminder-form">
+      <input id="remLabel" type="text" maxlength="60" placeholder="Remind me to... e.g. drink water" aria-label="Reminder text">
+      <input id="remTime" type="time" aria-label="Reminder time">
+    </div>
+    <div class="chip-row" id="remRepeatRow" role="radiogroup" aria-label="How often"></div>
+    <div class="chip-row" id="remIconRow" role="radiogroup" aria-label="Reminder icon"></div>
+    <div class="voice-actions">
+      <button class="btn-primary" id="btnAddReminder" type="button"><span data-icon="plus" data-size="17"></span> Add reminder</button>
+      <button class="btn-ghost" id="btnTestAlarm" type="button"><span data-icon="alarm" data-size="16"></span> Test alarm</button>
+    </div>
+    <h3>Quick ideas</h3>
+    <div class="chip-row" id="templateRow" aria-label="Reminder ideas"></div>
+
+    <h3>Routine packs</h3>
+    <p class="hint">One tap adds a whole set of daily reminders. Duplicates are skipped, and you can switch any of them off above.</p>
+    <div class="preset-grid" id="presetGrid"></div>
+
+    <h3>Alarm sound</h3>
+    <div class="chip-row" id="alarmSoundRow" role="radiogroup" aria-label="Alarm sound"></div>
+    <div class="voice-actions">
+      <button class="btn-secondary" id="btnNotify" type="button"><span data-icon="bell" data-size="17"></span> <span id="notifyLabel">Allow notifications</span></button>
+    </div>
+    <p class="hint" id="notifyHint">Honest note: Padi rings while he is open. With notifications allowed he can also pop up while minimised. If he was fully closed at the time, he greets you with the missed reminder when you return, so nothing is silently lost. Reminders never leave this device.</p>
+  </section>
+
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="alarm-card" id="alarmCard" role="alertdialog" aria-labelledby="alarmLabel" hidden>
+  <div class="alarm-icon" id="alarmIcon"></div>
+  <p class="alarm-kicker" id="alarmKicker">Reminder</p>
+  <h2 id="alarmLabel">Drink water</h2>
+  <p class="hint" id="alarmWhen"></p>
+  <div class="alarm-actions">
+    <button class="btn-primary" id="btnAlarmDone" type="button"><span data-icon="check" data-size="17"></span> Done</button>
+    <button class="btn-secondary" id="btnAlarmSnooze5" type="button">Snooze 5m</button>
+    <button class="btn-secondary" id="btnAlarmSnooze10" type="button">Snooze 10m</button>
+  </div>
+</div>
+
 <script src="three.min.js"></script>
 <script src="icons.js"></script>
 <script src="games.js"></script>
@@ -426,6 +490,7 @@
 <script src="face.js"></script>
 <script src="music.js"></script>
 <script src="photo.js"></script>
+<script src="routine.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

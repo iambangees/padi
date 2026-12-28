@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -9,7 +9,7 @@
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
     meters: { hunger: 72, happiness: 78, energy: 80 },
-    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null,
+    coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null, routine: null,
     chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
@@ -22,6 +22,7 @@
     state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
     state.music = Music.normaliseMusic(state.music);
     state.photo = Photo.normalisePhoto(state.photo);
+    state.routine = Routine.normaliseRoutine(state.routine, new Date());
   } catch (e) {
     state = Object.assign({}, DEFAULTS);
     state.games = Games.normaliseRecords(null);
@@ -29,6 +30,7 @@
     state.shop = Shop.normaliseShop(null, state.outfit, state.room);
     state.music = Music.normaliseMusic(null);
     state.photo = Photo.normalisePhoto(null);
+    state.routine = Routine.normaliseRoutine(null, new Date());
   }
   state.room = state.shop.room;
 
@@ -176,6 +178,7 @@
         : { mode: "dance" });
       if (!opts.noXp) gainXp(6, 2);
       renderMeters(); save();
+      careDone("music");
       return;
     }
     if (perf) stopPerformance({ silent: true });
@@ -186,6 +189,10 @@
     }
     if (!opts.noXp) gainXp(6, 2);
     renderMeters(); save();
+    var careKind = { eat: "feed", drink: "drink", bath: "bath",
+      backflip: "trick", jump: "trick", spin: "trick", wave: "trick",
+      laugh: "trick", fall: "trick", walk: "trick", hello: "trick" }[action];
+    if (careKind) careDone(careKind);
   }
 
   function onPoke(part) {
@@ -260,7 +267,7 @@
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
     "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
     "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
-    "Dance", "Sing a song", "Dance party", "Open the shop", "Take a photo", "What can you do?"];
+    "Dance", "Sing a song", "Dance party", "Open the shop", "Take a photo", "My reminders", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -269,6 +276,18 @@
   });
   function handleChat(text, silentUser) {
     if (!silentUser) addMsg(text, "me");
+    careDone("chat");
+    /* Day 9 reminders ("remind me to drink water at 6pm") ring for real. */
+    if (!state.chatPending) {
+      var routineReq = Routine.parseRoutineRequest(text, new Date());
+      if (routineReq) {
+        var routineReply = handleRoutineRequest(routineReq);
+        say(routineReply, false);
+        gainXp(4, 2);
+        renderMeters(); save();
+        return { text: routineReply, routine: routineReq };
+      }
+    }
     /* Day 8 photo requests ("take a selfie", "say cheese") open the
        studio with Padi posed. */
     if (!state.chatPending) {
@@ -1379,7 +1398,7 @@
       t.classList.toggle("selected", on);
       t.setAttribute("aria-selected", String(on));
     });
-    ["chat", "feed", "tricks", "music", "photo", "games", "style"].forEach(function (p) {
+    ["chat", "feed", "tricks", "music", "photo", "games", "style", "day"].forEach(function (p) {
       $("panel-" + p).hidden = p !== name;
     });
     if (name === "photo" && currentPanel !== "photo") enterPhotoStudio();
@@ -1389,7 +1408,7 @@
     syncSheetClass();
   }
   /* Close buttons on every sheet, so the full stage is one tap away. */
-  ["chat", "feed", "tricks", "music", "photo", "games", "style"].forEach(function (p) {
+  ["chat", "feed", "tricks", "music", "photo", "games", "style", "day"].forEach(function (p) {
     var b = document.createElement("button");
     b.className = "sheet-close"; b.type = "button";
     b.setAttribute("aria-label", "Close panel");
@@ -1476,6 +1495,7 @@
     renderGamesHub();
   }
   function openGame(id) {
+    careDone("play");
     clearGameTimers();
     currentGame = id; gameFinished = false;
     var g = Games.gameById(id);
@@ -2852,6 +2872,7 @@
     selectedShot = 0;
     var recorded = Photo.recordPhoto(state.photo, new Date().toDateString());
     state.photo = recorded.state;
+    careDone("photo");
     state.coins += recorded.reward.coins;
     pet.setExpression("joyful", 3.5);
     renderPhoto(); renderMeters();
@@ -3036,6 +3057,493 @@
     renderGallery();
   });
 
+  /* ---------- routines + reminders (Day 9) ----------
+     Daily care routine ticked by actually doing things with Padi, plus
+     reminders he rings with an alarm card. Missed reminders (app fully
+     closed at the time) greet the owner on return — never dropped. */
+  var remRepeatSel = "once", remIconSel = "bell";
+  var alarmQueue = [], alarmCurrent = null, alarmRingTimer = null, alarmRingCount = 0;
+
+  function careDone(kind) {
+    var r = Routine.markCare(state.routine, kind, new Date());
+    state.routine = r.state;
+    if (!r.newly) return r;
+    var item = Routine.careById(kind);
+    if (r.reward && r.reward.label === "full") {
+      state.coins += r.reward.coins;
+      gainXp(r.reward.xp, 6);
+      pet.play("dance"); SFX.chime();
+      say(state.pidgin
+        ? "Full routine today! We do everything together. Na " + r.reward.coins + " coins be your reward."
+        : "Full routine today. We did everything together. " + r.reward.coins + " coins for us.", false);
+      toast("Daily routine complete: +" + r.reward.coins + " coins, +" + r.reward.xp + " XP");
+    } else if (r.reward) {
+      state.coins += r.reward.coins;
+      gainXp(r.reward.xp, 3);
+      toast("Half the routine done: +" + r.reward.coins + " coins. " +
+        (r.total - r.count) + " to go for the big reward.");
+    } else {
+      toast("Routine: " + item.name + " done (" + r.count + "/" + r.total + ")");
+    }
+    renderMeters(); renderDay(); save();
+    return r;
+  }
+
+  function nextReminderText(now) {
+    var next = Routine.nextReminder(state.routine, now);
+    if (!next) return null;
+    var when = next.at;
+    var dayLabel = Routine.dateKey(when) === Routine.dateKey(now) ? "today"
+      : Routine.dateKey(when) === Routine.dateKey(new Date(now.getTime() + 86400000))
+        ? "tomorrow" : when.toLocaleDateString([], { weekday: "long" });
+    return { next: next, dayLabel: dayLabel,
+      label: next.reminder.label,
+      time: Routine.formatTime(Routine.timeOf(when)),
+      countdown: Routine.countdownLabel(when.getTime() - now.getTime()) };
+  }
+  function renderNextReminder() {
+    var el = $("nextReminder");
+    var info = nextReminderText(new Date());
+    if (!info) { el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false;
+    el.innerHTML = Icons.icon("bell", 20) + "<span></span>";
+    el.lastChild.innerHTML = "Next reminder: <b></b> " + info.dayLabel +
+      " at " + info.time + " (" + info.countdown + ")";
+    el.querySelector("b").textContent = info.label;
+  }
+
+  function careGo(kind) {
+    if (kind === "feed") switchPanel("feed");
+    else if (kind === "drink") {
+      state.meters.hunger = Brain.clamp(state.meters.hunger + 6);
+      doAction("drink"); say("Refreshing. Thank you.", false);
+      switchPanel("day");
+    } else if (kind === "chat") {
+      switchPanel("chat");
+      setTimeout(function () { $("chatInput").focus(); }, 80);
+    } else if (kind === "play") openGames();
+    else if (kind === "trick") switchPanel("tricks");
+    else if (kind === "music") switchPanel("music");
+    else if (kind === "photo") openPhotoStudio({ camera: state.photo.backdrop === "camera" });
+    else if (kind === "bath") {
+      doAction("bath");
+      say(state.pidgin ? "Baf time! Mind the bubbles o." : "Bath time. Mind the bubbles.", false);
+    }
+  }
+
+  function renderDay() {
+    var now = new Date();
+    var sum = Routine.summary(state.routine, now);
+    var stats = $("dayStats"); stats.innerHTML = "";
+    [["flame", sum.streak + (sum.streak === 1 ? " day streak" : " day streak")],
+     ["bell", sum.enabled + " reminders on"],
+     ["check", sum.totalDone + " done"]].forEach(function (pair) {
+      var wrap = document.createElement("span");
+      wrap.innerHTML = hudPill(pair[0], pair[1], false);
+      wrap.firstChild.children[1].textContent = pair[1];
+      stats.appendChild(wrap.firstChild);
+    });
+    renderNextReminder();
+    $("careBar").style.width = (sum.careCount / sum.careTotal * 100) + "%";
+    $("careLabel").textContent = sum.careCount + " of " + sum.careTotal + " done" +
+      (sum.careCount >= sum.careTotal ? " — full routine!" :
+       sum.careCount >= Routine.CARE_HALF ? " — half reward claimed" : "");
+    var dots = $("weekDots"); dots.innerHTML = "";
+    Routine.weekDots(state.routine, now).forEach(function (d) {
+      var el = document.createElement("span");
+      el.className = "week-dot " + d.state + (d.today ? " today" : "");
+      el.title = d.key + ": " + d.count + "/" + d.total;
+      el.innerHTML = "<i></i><span></span>";
+      if (d.state === "full") el.firstChild.innerHTML = Icons.icon("check", 14);
+      else el.firstChild.textContent = d.count || "";
+      el.lastChild.textContent = d.today ? "Today" : d.label;
+      dots.appendChild(el);
+    });
+    var grid = $("careGrid"); grid.innerHTML = "";
+    Routine.CARE.forEach(function (item) {
+      var done = !!state.routine.care.done[item.id];
+      var b = document.createElement("button");
+      b.className = "care-item" + (done ? " done" : ""); b.type = "button";
+      b.setAttribute("data-care", item.id);
+      b.setAttribute("aria-pressed", String(done));
+      b.innerHTML = Icons.icon(item.icon, 24) + "<b></b><span></span>" +
+        (done ? '<span class="care-check">' + Icons.icon("check", 14) + "</span>" : "");
+      b.children[1].textContent = item.name;
+      b.children[2].textContent = done ? "Done today. Well done, us." : item.hint;
+      b.addEventListener("click", function () {
+        if (done) { toast(item.name + " is already done today."); pet.play("wave"); return; }
+        careGo(item.id);
+      });
+      grid.appendChild(b);
+    });
+
+    var list = $("reminderList"); list.innerHTML = "";
+    var sorted = Routine.sortedReminders(state.routine, now);
+    $("reminderEmpty").hidden = sorted.length > 0;
+    sorted.forEach(function (rem) {
+      var nextAt = Routine.nextOccurrence(rem, now);
+      var row = document.createElement("div");
+      row.className = "reminder-row" + (rem.enabled ? "" : " off");
+      row.setAttribute("data-reminder", rem.id);
+      row.innerHTML = '<span class="reminder-icon">' + Icons.icon(rem.icon, 21) + "</span>" +
+        '<span class="reminder-main"><b></b><span></span></span>' +
+        '<span class="reminder-tools">' +
+        '<button class="icon-btn" type="button" data-tool="snooze" aria-label="Snooze 10 minutes">' +
+          Icons.icon("moon", 17) + "</button>" +
+        '<button class="switch" type="button" role="switch" data-tool="toggle" aria-label="Reminder on or off"><i></i></button>' +
+        '<button class="icon-btn" type="button" data-tool="delete" aria-label="Delete reminder">' +
+          Icons.icon("trash", 17) + "</button></span>";
+      row.querySelector(".reminder-main b").textContent = rem.label;
+      var sub = row.querySelector(".reminder-main span");
+      sub.innerHTML = "<b>" + Routine.formatTime(rem.time) + "</b> · " +
+        Routine.repeatById(rem.repeat).name +
+        (rem.enabled && nextAt
+          ? " · next " + Routine.countdownLabel(nextAt.getTime() - now.getTime())
+          : rem.enabled ? "" : " · off") +
+        (rem.doneCount ? " · done " + rem.doneCount + "x" : "");
+      var toggle = row.querySelector('[data-tool="toggle"]');
+      toggle.setAttribute("aria-checked", String(rem.enabled));
+      toggle.addEventListener("click", function () {
+        state.routine = Routine.toggleReminder(state.routine, rem.id).state;
+        SFX.pop(); renderDay(); save();
+        toast(rem.label + (rem.enabled ? " off." : " on. Padi will ring."));
+      });
+      row.querySelector('[data-tool="snooze"]').addEventListener("click", function () {
+        state.routine = Routine.snoozeReminder(state.routine, rem.id, 10, new Date()).state;
+        renderDay(); save();
+        toast(rem.label + " snoozed 10 minutes.");
+      });
+      row.querySelector('[data-tool="delete"]').addEventListener("click", function () {
+        state.routine = Routine.removeReminder(state.routine, rem.id).state;
+        SFX.pop(); renderDay(); save();
+        toast("Reminder deleted: " + rem.label);
+      });
+      list.appendChild(row);
+    });
+
+    chipRow($("remRepeatRow"), Routine.REPEATS, remRepeatSel, "data-repeat",
+      function (item) { remRepeatSel = item.id; SFX.pop(); renderDay(); });
+    chipRow($("remIconRow"), Routine.REMINDER_ICONS, remIconSel, "data-remicon",
+      function (item) { remIconSel = item.id; SFX.pop(); renderDay(); });
+    if (!$("remTime").value)
+      $("remTime").value = Routine.timeOf(new Date(now.getTime() + 3600000));
+
+    var tpl = $("templateRow"); tpl.innerHTML = "";
+    Routine.TEMPLATES.forEach(function (t) {
+      var b = document.createElement("button");
+      b.className = "chip"; b.type = "button";
+      b.innerHTML = Icons.icon(t.icon, 15) + "<span></span>";
+      b.lastChild.textContent = t.label + " · " + Routine.formatTime(t.time);
+      b.addEventListener("click", function () {
+        $("remLabel").value = t.label;
+        $("remTime").value = t.time;
+        remRepeatSel = t.repeat; remIconSel = t.icon;
+        SFX.pop(); renderDay();
+        toast("Filled in. Tap Add reminder when ready.");
+      });
+      tpl.appendChild(b);
+    });
+
+    var presets = $("presetGrid"); presets.innerHTML = "";
+    Routine.PRESETS.forEach(function (preset) {
+      var b = document.createElement("button");
+      b.className = "preset-card"; b.type = "button";
+      b.setAttribute("data-preset", preset.id);
+      b.innerHTML = Icons.icon(preset.icon, 24) + "<b></b><span></span><span class='preset-times'></span>";
+      b.children[1].textContent = preset.name;
+      b.children[2].textContent = preset.desc;
+      b.children[3].textContent = preset.items.map(function (i) {
+        return Routine.formatTime(i.time);
+      }).join(" · ");
+      b.addEventListener("click", function () {
+        var r = Routine.applyPreset(state.routine, preset.id, new Date());
+        state.routine = r.state;
+        renderDay(); save();
+        if (r.added) {
+          SFX.chime(); pet.play("happy");
+          say(state.pidgin
+            ? preset.name + " don enter: " + r.added + " reminders. I go ring you, no worry."
+            : preset.name + " is on: " + r.added + " reminders added. I will ring you.", false);
+        } else {
+          toast(preset.name + " is already fully set up.");
+        }
+      });
+      presets.appendChild(b);
+    });
+
+    chipRow($("alarmSoundRow"), Routine.SOUNDS, state.routine.alarmSound,
+      "data-sound", function (item) {
+        state.routine.alarmSound = item.id;
+        save(); renderDay(); playAlarmSound();
+      });
+    var notifyLabel = $("notifyLabel");
+    if (!("Notification" in window)) notifyLabel.textContent = "Notifications not supported here";
+    else if (Notification.permission === "granted") notifyLabel.textContent = "Notifications allowed";
+    else if (Notification.permission === "denied") notifyLabel.textContent = "Notifications blocked in browser";
+    else notifyLabel.textContent = "Allow notifications";
+  }
+
+  function addReminderFromForm() {
+    var label = $("remLabel").value.trim();
+    var time = $("remTime").value;
+    if (!label) { toast("Write what Padi should remind you about."); $("remLabel").focus(); return; }
+    if (!Routine.validTime(time)) { toast("Pick a time for the reminder."); $("remTime").focus(); return; }
+    var r = Routine.addReminder(state.routine,
+      { label: label, time: time, repeat: remRepeatSel, icon: remIconSel }, new Date());
+    if (!r.reminder) {
+      toast(r.error === "duplicate" ? "That exact reminder already exists."
+        : r.error === "full" ? "Reminder list is full (30). Delete one first."
+        : "Could not add that reminder.");
+      return;
+    }
+    state.routine = r.state;
+    $("remLabel").value = "";
+    SFX.chime(); renderDay(); save();
+    var info = nextReminderText(new Date());
+    say(state.pidgin
+      ? "Done. I go remind you: " + r.reminder.label + " for " +
+        Routine.formatTime(r.reminder.time) + " (" +
+        Routine.repeatById(r.reminder.repeat).name.toLowerCase() + ")."
+      : "Done. I will remind you: " + r.reminder.label + " at " +
+        Routine.formatTime(r.reminder.time) + " (" +
+        Routine.repeatById(r.reminder.repeat).name.toLowerCase() + ")" +
+        (info ? ", next one " + info.countdown : "") + ".", false);
+    pet.play("wave");
+  }
+  $("btnAddReminder").addEventListener("click", addReminderFromForm);
+  $("remLabel").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); addReminderFromForm(); }
+  });
+  $("btnDay").addEventListener("click", function () { switchPanel("day"); });
+  $("btnNotify").addEventListener("click", function () {
+    if (!("Notification" in window)) {
+      toast("This browser has no notifications. Padi still rings while open.");
+      return;
+    }
+    if (Notification.permission === "granted") {
+      toast("Notifications already allowed. Padi can pop up while minimised.");
+      return;
+    }
+    Notification.requestPermission().then(function (perm) {
+      renderDay();
+      toast(perm === "granted"
+        ? "Notifications allowed. Padi can pop up while minimised."
+        : "No wahala. Padi still rings while open and catches up missed ones.");
+    }).catch(function () { renderDay(); });
+  });
+
+  /* ----- the alarm itself ----- */
+  function playAlarmSound() {
+    if (!state.sound) return;
+    Routine.soundById(state.routine.alarmSound).notes.forEach(function (n) {
+      tone(n[0], n[0], 0.34, "sine", 0.14, n[1]);
+      tone(n[0] * 2, n[0] * 2, 0.18, "sine", 0.035, n[1]);
+    });
+  }
+  function stopAlarmRinging() {
+    clearInterval(alarmRingTimer); alarmRingTimer = null; alarmRingCount = 0;
+    if (navigator.vibrate) navigator.vibrate(0);
+  }
+  function showAlarm(rem, at, missed, isTest) {
+    alarmCurrent = { reminder: rem, at: at, missed: !!missed, test: !!isTest };
+    $("alarmIcon").innerHTML = Icons.icon(rem.icon || "bell", 34);
+    $("alarmKicker").textContent = isTest ? "Test alarm"
+      : missed ? "Missed reminder" : "Reminder";
+    $("alarmLabel").textContent = rem.label;
+    $("alarmWhen").textContent = isTest
+      ? "That is how Padi rings. Pick a sound you like in the Day tab."
+      : missed
+        ? "This was for " + Routine.formatTime(Routine.timeOf(at)) +
+          ". Padi was closed, so he kept it safe for you."
+        : "It is " + Routine.formatTime(Routine.timeOf(at)) + ". Time to do it.";
+    $("alarmCard").hidden = false;
+    pet.setExpression("surprised", 4);
+    pet.play("wave");
+    stopAlarmRinging();
+    playAlarmSound();
+    if (navigator.vibrate) navigator.vibrate([180, 90, 180, 90, 260]);
+    alarmRingTimer = setInterval(function () {
+      alarmRingCount++;
+      if (alarmRingCount > 10) { stopAlarmRinging(); return; }
+      playAlarmSound();
+      if (navigator.vibrate) navigator.vibrate([160, 90, 160]);
+    }, 2600);
+    if (!isTest) {
+      say(state.pidgin
+        ? (missed ? "Sorry o, we miss this one: " : "Na time be this: ") + rem.label + "!"
+        : (missed ? "We missed this one while I was closed: " : "It is time: ") + rem.label + "!",
+        true);
+      notifyReminder(rem, missed);
+    }
+  }
+  function notifyReminder(rem, missed) {
+    if (!document.hidden || !("Notification" in window) ||
+        Notification.permission !== "granted") return;
+    var title = state.petName + (missed ? " kept a missed reminder" : " reminder");
+    var opts = { body: rem.label, icon: "icon-192.png", tag: "padi-" + rem.id };
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.ready.then(function (reg) {
+          reg.showNotification(title, opts).catch(function () {});
+        }).catch(function () {});
+      } else {
+        new Notification(title, opts);
+      }
+    } catch (e) {}
+  }
+  function closeAlarm() {
+    stopAlarmRinging();
+    $("alarmCard").hidden = true;
+    alarmCurrent = null;
+    if (alarmQueue.length) {
+      var next = alarmQueue.shift();
+      setTimeout(function () { showAlarm(next.reminder, next.at, next.missed, false); }, 450);
+    }
+  }
+  function ringDue(due) {
+    due.forEach(function (d) {
+      var already = (alarmCurrent && alarmCurrent.reminder.id === d.reminder.id) ||
+        alarmQueue.some(function (q) { return q.reminder.id === d.reminder.id; });
+      if (already) return;
+      var fired = Routine.fireReminder(state.routine, d.reminder.id, d.at, new Date());
+      state.routine = fired.state;
+      var entry = { reminder: fired.reminder || d.reminder, at: d.at, missed: d.missed };
+      if (alarmCurrent) alarmQueue.push(entry);
+      else showAlarm(entry.reminder, entry.at, entry.missed, false);
+    });
+    if (due.length) { renderDay(); save(); }
+  }
+  function checkReminders() {
+    ringDue(Routine.dueReminders(state.routine, new Date()));
+    renderNextReminder();
+  }
+  $("btnAlarmDone").addEventListener("click", function () {
+    if (!alarmCurrent) return;
+    var rem = alarmCurrent.reminder, isTest = alarmCurrent.test;
+    closeAlarm();
+    if (isTest) { toast("Test done. That is the ring."); return; }
+    state.routine = Routine.completeReminder(state.routine, rem.id).state;
+    state.coins += 3;
+    gainXp(4, 3); SFX.chime(); pet.play("happy");
+    say(state.pidgin
+      ? "Correct person! " + rem.label + " done. 3 coins for you."
+      : "Well done. " + rem.label + " complete. 3 coins for you.", false);
+    renderMeters(); renderDay(); save();
+  });
+  function snoozeCurrent(minutes) {
+    if (!alarmCurrent) return;
+    var rem = alarmCurrent.reminder, isTest = alarmCurrent.test;
+    closeAlarm();
+    if (isTest) { toast("Test snoozed. Real ones ring again in " + minutes + " minutes."); return; }
+    state.routine = Routine.snoozeReminder(state.routine, rem.id, minutes, new Date()).state;
+    renderDay(); save();
+    toast(rem.label + " snoozed " + minutes + " minutes. Padi will ring again.");
+    say(state.pidgin ? "No wahala, I go ring again soon." : "No problem, I will ring again soon.", false);
+  }
+  $("btnAlarmSnooze5").addEventListener("click", function () { snoozeCurrent(5); });
+  $("btnAlarmSnooze10").addEventListener("click", function () { snoozeCurrent(10); });
+  $("btnTestAlarm").addEventListener("click", function () {
+    showAlarm({ id: "test", label: "Test alarm", icon: "alarm" }, new Date(), false, true);
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) checkReminders();
+  });
+  setInterval(checkReminders, 15000);
+
+  /* Chat: "remind me to drink water at 6pm", "my reminders", Pidgin too. */
+  function handleRoutineRequest(req) {
+    var pidgin = state.pidgin;
+    if (req.type === "open") {
+      switchPanel("day");
+      var sum = Routine.summary(state.routine, new Date());
+      return pidgin
+        ? "Na our day be this: routine " + sum.careCount + "/" + sum.careTotal +
+          " done, " + sum.enabled + " reminders dey on. Tap anything make we do am."
+        : "Here is our day: routine " + sum.careCount + "/" + sum.careTotal +
+          " done, " + sum.enabled + " reminders on. Tap anything and we do it.";
+    }
+    if (req.type === "list") {
+      var sorted = Routine.sortedReminders(state.routine, new Date())
+        .filter(function (r) { return r.enabled; });
+      if (!sorted.length)
+        return pidgin
+          ? "You no get reminder yet. Tell me: remind me to drink water at 6pm."
+          : "No reminders yet. Try: remind me to drink water at 6pm.";
+      var lines = sorted.slice(0, 4).map(function (r) {
+        return r.label + " at " + Routine.formatTime(r.time) +
+          " (" + Routine.repeatById(r.repeat).name.toLowerCase() + ")";
+      });
+      return (pidgin ? "Na your reminders be this: " : "Your reminders: ") +
+        lines.join("; ") +
+        (sorted.length > 4 ? "; and " + (sorted.length - 4) + " more in the Day tab." : ".");
+    }
+    if (req.type === "need-time") {
+      switchPanel("day");
+      $("remLabel").value = req.label;
+      return pidgin
+        ? "I fit remind you to " + req.label.toLowerCase() +
+          ". Which time? Tell me like: remind me to " + req.label.toLowerCase() +
+          " at 6pm, or pick the time here."
+        : "I can remind you to " + req.label.toLowerCase() +
+          ". What time? Say it like: remind me to " + req.label.toLowerCase() +
+          " at 6pm, or pick the time here.";
+    }
+    if (req.type === "delete") {
+      var found = Routine.findByQuery(state.routine, req.query);
+      if (!found)
+        return pidgin
+          ? "I no see reminder wey match that one. Say my reminders make I list them."
+          : "I cannot find a reminder matching that. Say my reminders and I will list them.";
+      state.routine = Routine.removeReminder(state.routine, found.id).state;
+      renderDay(); save();
+      return pidgin ? "Done, I don delete: " + found.label + "."
+        : "Done, deleted: " + found.label + ".";
+    }
+    if (req.type === "snooze") {
+      if (alarmCurrent && !alarmCurrent.test) {
+        snoozeCurrent(req.minutes);
+        return pidgin ? "Snoozed. I go ring again in " + req.minutes + " minutes."
+          : "Snoozed. I will ring again in " + req.minutes + " minutes.";
+      }
+      var next = Routine.nextReminder(state.routine, new Date());
+      if (!next)
+        return pidgin ? "Nothing dey ring now, and no reminder dey next."
+          : "Nothing is ringing, and no reminder is coming up.";
+      state.routine = Routine.snoozeReminder(state.routine, next.reminder.id,
+        req.minutes, new Date()).state;
+      renderDay(); save();
+      return pidgin
+        ? "Okay, " + next.reminder.label + " don shift by " + req.minutes + " minutes."
+        : "Okay, " + next.reminder.label + " pushed by " + req.minutes + " minutes.";
+    }
+    /* add */
+    var r = Routine.addReminder(state.routine,
+      { label: req.label, time: req.time, repeat: req.repeat, icon: req.icon },
+      new Date());
+    if (!r.reminder) {
+      if (r.error === "duplicate")
+        return pidgin ? "That reminder don already dey: " + req.label + " for " +
+            Routine.formatTime(req.time) + "."
+          : "That reminder already exists: " + req.label + " at " +
+            Routine.formatTime(req.time) + ".";
+      return pidgin ? "Reminder list don full. Delete one for Day tab first."
+        : "Your reminder list is full. Delete one in the Day tab first.";
+    }
+    state.routine = r.state;
+    renderDay(); save(); pet.play("wave"); SFX.chime();
+    var whenLabel = req.when
+      ? Routine.countdownLabel(req.when.getTime() - Date.now()) : "";
+    return pidgin
+      ? "Done! I go remind you: " + req.label + " for " +
+        Routine.formatTime(req.time) + " (" +
+        Routine.repeatById(req.repeat).name.toLowerCase() + ")" +
+        (whenLabel ? ", " + whenLabel : "") + "."
+      : "Done. I will remind you: " + req.label + " at " +
+        Routine.formatTime(req.time) + " (" +
+        Routine.repeatById(req.repeat).name.toLowerCase() + ")" +
+        (whenLabel ? ", " + whenLabel : "") + ".";
+  }
+
   /* ---------- gentle decay while open ---------- */
   setInterval(function () {
     state.meters = Brain.decayMeters(state.meters, 1 / 60);
@@ -3043,18 +3551,34 @@
   }, 60000);
 
   /* ---------- first hello ---------- */
-  renderMeters(); renderTricks(); renderMusic(); renderPhoto(); save();
+  renderMeters(); renderTricks(); renderMusic(); renderPhoto(); renderDay(); save();
+  setTimeout(checkReminders, 1500); /* missed reminders greet you */
   var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
   if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
   var callback = Brain.memoryCallback(state.memory, state.pidgin,
     Math.floor(Math.random() * 1000000));
   if (callback) greet += " " + callback;
+  var greetNext = nextReminderText(new Date());
+  if (greetNext && greetNext.next.at.getTime() - Date.now() < 12 * 3600000)
+    greet += state.pidgin
+      ? " I go remind you: " + greetNext.label + " " + greetNext.countdown + "."
+      : " I will remind you: " + greetNext.label + " " + greetNext.countdown + ".";
   setTimeout(function () {
     say(greet, false);
     if (!perf) pet.play("wave");
   }, 450);
   window.__padi.handleChat = handleChat;
+  window.__padi.routine = { api: Routine, renderDay: renderDay,
+    checkReminders: checkReminders, careDone: careDone,
+    handleRoutineRequest: handleRoutineRequest,
+    snapshot: function () {
+      return { state: state.routine,
+        summary: Routine.summary(state.routine, new Date()),
+        alarm: alarmCurrent && { label: alarmCurrent.reminder.label,
+          missed: alarmCurrent.missed, test: alarmCurrent.test },
+        queued: alarmQueue.length };
+    } };
   window.__padi.voice = Voice;
   window.__padi.face = Face;
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };

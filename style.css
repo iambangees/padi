@@ -87,7 +87,7 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;
 .btn-secondary{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.16)}
 .btn-ghost{background:transparent;color:var(--teal);border:1px dashed rgba(79,224,192,.5)}
 .btn-primary:active,.btn-secondary:active{transform:scale(.96)}
-.tabs{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;margin-top:14px;
+.tabs{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;margin-top:14px;
   background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:6px}
 .tab{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 4px;border:0;
   border-radius:11px;background:transparent;font-weight:650;font-size:13.5px;color:var(--muted)}
@@ -571,3 +571,80 @@ h1{font-size:21px}
   .panel,.voice-card{animation:none}
   #petCanvas{transition:none}
 }
+
+/* ---------- Routines + reminders (Day 9) ---------- */
+.next-reminder{display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;
+  border-radius:16px;border:1px solid rgba(255,184,77,.45);
+  background:linear-gradient(140deg,rgba(255,184,77,.18),rgba(255,123,165,.14));
+  font-size:14px;line-height:1.4}
+.next-reminder svg{color:var(--accent);flex:0 0 auto}
+.next-reminder b{color:var(--accent)}
+.care-progress{display:flex;align-items:center;gap:11px;margin-top:4px;font-size:13px;color:var(--muted)}
+.care-bar{flex:1;height:13px}
+.care-bar i{background:linear-gradient(90deg,#2ec4a6,var(--teal),var(--accent))}
+.week-dots{display:flex;gap:7px;margin-top:11px}
+.week-dot{flex:1;display:grid;justify-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.week-dot i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  border:1.5px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);font-style:normal}
+.week-dot.some i{background:rgba(79,224,192,.25);border-color:rgba(79,224,192,.6)}
+.week-dot.half i{background:rgba(79,224,192,.55);border-color:var(--teal);color:#06231c}
+.week-dot.full i{background:linear-gradient(140deg,var(--accent),var(--accent2));
+  border-color:transparent;color:#3a1c00}
+.week-dot.today{color:var(--text);font-weight:700}
+.week-dot.today i{box-shadow:0 0 0 2px rgba(255,255,255,.55)}
+.care-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:9px;margin-top:11px}
+.care-item{text-align:left;border-radius:16px;padding:12px;border:1px solid rgba(255,255,255,.13);
+  background:rgba(255,255,255,.07);display:grid;gap:3px;transition:transform .12s,background .15s;position:relative}
+.care-item:active{transform:scale(.96)}
+.care-item svg{color:var(--teal)}
+.care-item b{font-size:14px}
+.care-item span{color:var(--muted);font-size:12px;line-height:1.35}
+.care-item.done{background:rgba(79,224,192,.16);border-color:rgba(79,224,192,.55)}
+.care-item.done svg{color:var(--teal)}
+.care-item .care-check{position:absolute;top:9px;right:9px;width:22px;height:22px;border-radius:50%;
+  display:grid;place-items:center;background:var(--teal);color:#06231c}
+.reminder-list{display:grid;gap:9px;margin-top:11px}
+.reminder-row{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:16px;
+  border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.07);transition:opacity .15s}
+.reminder-row.off{opacity:.48}
+.reminder-icon{flex:0 0 auto;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;
+  background:linear-gradient(140deg,rgba(255,184,77,.3),rgba(255,123,165,.25));color:var(--accent)}
+.reminder-main{flex:1;min-width:0;display:grid;gap:2px}
+.reminder-main b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reminder-main span{color:var(--muted);font-size:12.5px;line-height:1.35}
+.reminder-main span b{color:var(--accent);font-size:12.5px}
+.reminder-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.reminder-tools .icon-btn{width:34px;height:34px;border-radius:11px;color:var(--muted)}
+.switch{position:relative;width:46px;height:27px;flex:0 0 auto;border-radius:99px;border:0;
+  background:rgba(255,255,255,.18);transition:background .15s;padding:0}
+.switch i{position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;
+  background:#fff;transition:transform .18s cubic-bezier(.2,.9,.3,1.3)}
+.switch[aria-checked="true"]{background:var(--teal)}
+.switch[aria-checked="true"] i{transform:translateX(19px)}
+.reminder-form{display:grid;grid-template-columns:1fr 128px;gap:9px;margin-top:11px}
+.reminder-form input{min-width:0;background:rgba(0,0,0,.25);color:var(--text);
+  border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:12px 13px;font:inherit;
+  color-scheme:dark}
+.preset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:11px}
+.preset-card{text-align:left;border-radius:16px;padding:13px;border:1px solid rgba(255,255,255,.13);
+  background:rgba(255,255,255,.07);display:grid;gap:4px;transition:transform .12s}
+.preset-card:active{transform:scale(.96)}
+.preset-card svg{color:var(--accent)}
+.preset-card b{font-size:15px}
+.preset-card span{color:var(--muted);font-size:12.5px;line-height:1.4}
+.preset-card .preset-times{color:var(--teal);font-weight:650}
+.alarm-card{position:fixed;z-index:45;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(92vw,400px);text-align:center;padding:24px 20px 20px;border-radius:26px;
+  background:rgba(29,39,72,.97);border:1px solid rgba(255,184,77,.55);
+  box-shadow:0 30px 70px rgba(0,0,0,.6);animation:alarmIn .3s cubic-bezier(.2,.9,.3,1.25)}
+@keyframes alarmIn{from{opacity:0;transform:translate(-50%,-44%) scale(.92)}}
+.alarm-icon{width:66px;height:66px;margin:0 auto 10px;border-radius:20px;display:grid;place-items:center;
+  background:linear-gradient(140deg,var(--accent),var(--accent2));color:#3a1c00;
+  animation:alarmRing .7s ease-in-out infinite;transform-origin:50% 12%}
+@keyframes alarmRing{0%,100%{transform:rotate(0)}20%{transform:rotate(9deg)}45%{transform:rotate(-8deg)}70%{transform:rotate(5deg)}}
+.alarm-kicker{margin:0;color:var(--accent);font-weight:750;letter-spacing:.1em;
+  text-transform:uppercase;font-size:12px}
+.alarm-card h2{justify-content:center;font-size:23px;margin:6px 0 4px;line-height:1.2}
+.alarm-actions{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:16px}
+@media (prefers-reduced-motion:reduce){.alarm-icon,.alarm-card{animation:none}}
+@media (max-width:420px){.reminder-form{grid-template-columns:1fr 118px}}
