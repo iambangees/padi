@@ -1082,6 +1082,125 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       saved.photo.frame === "confetti" && saved.photo.caption === "Me and my padi";
   }));
 
+
+  // Day 9: routines + reminders
+  await page.evaluate(() => { document.querySelector('[data-panel="day"]').click(); });
+  await sleep(500);
+  const dayUi = await page.evaluate(() => ({
+    panel: !document.getElementById("panel-day").hidden,
+    care: document.querySelectorAll("#careGrid .care-item").length,
+    dots: document.querySelectorAll("#weekDots .week-dot").length,
+    presets: document.querySelectorAll("#presetGrid .preset-card").length,
+    templates: document.querySelectorAll("#templateRow .chip").length,
+    sounds: document.querySelectorAll("#alarmSoundRow .chip").length,
+    repeats: document.querySelectorAll("#remRepeatRow .chip").length,
+    tabs: document.querySelectorAll(".tab").length
+  }));
+  ok("day panel: care grid, week dots, packs, templates, sounds",
+    dayUi.panel && dayUi.care === 8 && dayUi.dots === 7 && dayUi.presets === 4 &&
+    dayUi.templates === 8 && dayUi.sounds === 4 && dayUi.repeats === 4 && dayUi.tabs === 8,
+    JSON.stringify(dayUi));
+  await page.evaluate(() => {
+    document.getElementById("remLabel").value = "Drink water";
+    document.getElementById("remTime").value = "18:00";
+    document.querySelector('[data-repeat="daily"]').click();
+  });
+  await sleep(200);
+  await page.evaluate(() => document.getElementById("btnAddReminder").click());
+  await sleep(300);
+  ok("add reminder via form", await page.evaluate(() => {
+    const rows = document.querySelectorAll("#reminderList .reminder-row");
+    const saved = JSON.parse(localStorage.getItem("padi-v1"));
+    return rows.length === 1 && /Drink water/.test(rows[0].textContent) &&
+      saved.routine.reminders.length === 1 &&
+      saved.routine.reminders[0].repeat === "daily" &&
+      !document.getElementById("nextReminder").hidden;
+  }));
+  await page.evaluate(() => document.querySelector('[data-preset="morning"]').click());
+  await sleep(300);
+  const presetCount = await page.evaluate(() =>
+    window.__padi.state.routine.reminders.length);
+  await page.evaluate(() => document.querySelector('[data-preset="morning"]').click());
+  await sleep(300);
+  ok("routine pack adds once, duplicates skipped", presetCount === 4 &&
+    await page.evaluate(() => window.__padi.state.routine.reminders.length === 4));
+  const chatAdd = await page.evaluate(() =>
+    window.__padi.handleChat("remind me to stretch in 30 minutes", true));
+  ok("chat creates reminder", /Stretch/.test(chatAdd.text) &&
+    await page.evaluate(() => window.__padi.state.routine.reminders.length === 5),
+    JSON.stringify(chatAdd));
+  const chatList = await page.evaluate(() =>
+    window.__padi.handleChat("my reminders", true));
+  ok("chat lists reminders", /Drink water/.test(chatList.text), chatList.text);
+  const chatDel = await page.evaluate(() =>
+    window.__padi.handleChat("delete the stretch reminder", true));
+  ok("chat deletes reminder", /deleted/i.test(chatDel.text) &&
+    await page.evaluate(() => window.__padi.state.routine.reminders.length === 4),
+    chatDel.text);
+  const careBefore = await page.evaluate(() =>
+    window.__padi.routine.snapshot().summary.careCount);
+  await page.evaluate(() => { window.__padi.doAction("drink"); });
+  await sleep(250);
+  const careAfter = await page.evaluate(() => ({
+    count: window.__padi.routine.snapshot().summary.careCount,
+    drinkDone: document.querySelector('[data-care="drink"]').classList.contains("done"),
+    label: document.getElementById("careLabel").textContent
+  }));
+  ok("care ticks by doing (drink)", careAfter.drinkDone &&
+    careAfter.count >= careBefore && /of 8 done/.test(careAfter.label),
+    JSON.stringify(careAfter));
+  // alarm: a reminder whose time just passed rings, snoozes, rings, completes
+  await page.evaluate(() => {
+    const api = window.__padi.routine.api;
+    const past = new Date(Date.now() - 60000);
+    const r = api.addReminder(window.__padi.state.routine,
+      { label: "Ring now test", time: api.timeOf(past), repeat: "once" },
+      new Date(Date.now() - 3600000));
+    window.__padi.state.routine = r.state;
+    window.__padi.routine.checkReminders();
+  });
+  await sleep(400);
+  ok("due reminder rings alarm card", await page.evaluate(() =>
+    !document.getElementById("alarmCard").hidden &&
+    document.getElementById("alarmLabel").textContent === "Ring now test"));
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-alarm.png") });
+  await page.evaluate(() => document.getElementById("btnAlarmSnooze5").click());
+  await sleep(300);
+  ok("snooze hides alarm, sets future ring", await page.evaluate(() => {
+    const rem = window.__padi.state.routine.reminders
+      .find(r => r.label === "Ring now test");
+    return document.getElementById("alarmCard").hidden &&
+      rem.enabled && rem.snoozeUntil > Date.now();
+  }));
+  const coinsBeforeDone = await page.evaluate(() => window.__padi.state.coins);
+  await page.evaluate(() => {
+    const rem = window.__padi.state.routine.reminders
+      .find(r => r.label === "Ring now test");
+    rem.snoozeUntil = Date.now() - 1000;
+    window.__padi.routine.checkReminders();
+  });
+  await sleep(400);
+  await page.evaluate(() => document.getElementById("btnAlarmDone").click());
+  await sleep(300);
+  ok("done completes, pays coins, once stays off", await page.evaluate((before) => {
+    const rem = window.__padi.state.routine.reminders
+      .find(r => r.label === "Ring now test");
+    return document.getElementById("alarmCard").hidden && !rem.enabled &&
+      rem.doneCount === 1 && window.__padi.state.routine.totalDone >= 1 &&
+      window.__padi.state.coins > before;
+  }, coinsBeforeDone));
+  await page.evaluate(() => {
+    document.getElementById("panel-day").scrollTop = 0;
+    window.__padi.routine.renderDay();
+  });
+  await sleep(400);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-routine.png") });
+  ok("routine state persisted", await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("padi-v1"));
+    return saved.routine && saved.routine.reminders.length >= 4 &&
+      saved.routine.care.done.drink === true;
+  }));
+
   // full-screen stage: one screen, no page scroll, sheets overlay (360px)
   await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await page.evaluate(() => { document.querySelector('[data-panel="style"]').click(); });

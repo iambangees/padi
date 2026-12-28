@@ -7,6 +7,7 @@ const Games = require("./site/games.js");
 const Shop = require("./site/shop.js");
 const Music = require("./site/music.js");
 const Photo = require("./site/photo.js");
+const Routine = require("./site/routine.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -875,6 +876,135 @@ ok("parse ignores normal chat",
   Photo.parsePhotoRequest("") === null);
 ok("help mentions photo studio",
   /photo studio/.test(Brain.chatReply("what can you do", ctx).text));
+
+
+
+/* ---------- Day 9: routines + reminders ---------- */
+const rNow = new Date(2026, 11, 28, 16, 0); /* Monday */
+let rt = Routine.normaliseRoutine(null, rNow);
+ok("routine blank state", rt.reminders.length === 0 && rt.care.date === "2026-12-28" &&
+  Routine.careCount(rt) === 0 && rt.alarmSound === "chime");
+ok("routine catalogues depth", Routine.CARE.length === 8 && Routine.PRESETS.length === 4 &&
+  Routine.TEMPLATES.length === 8 && Routine.SOUNDS.length === 4 && Routine.REPEATS.length === 4);
+let add1 = Routine.addReminder(rt, { label: "Drink water", time: "18:00", repeat: "daily" },
+  new Date(2026, 11, 28, 9, 0));
+ok("add reminder guesses icon", !!add1.reminder && add1.reminder.icon === "drop" &&
+  add1.state.reminders.length === 1);
+rt = add1.state;
+ok("duplicate reminder rejected",
+  Routine.addReminder(rt, { label: "drink water", time: "18:00", repeat: "daily" }, rNow).error === "duplicate");
+ok("junk reminder rejected",
+  Routine.addReminder(rt, { label: "", time: "18:00" }, rNow).error === "label-time" &&
+  Routine.addReminder(rt, { label: "x", time: "25:99" }, rNow).error === "label-time");
+ok("next occurrence today", Routine.nextOccurrence(rt.reminders[0], rNow).getHours() === 18 &&
+  Routine.nextOccurrence(rt.reminders[0], rNow).getDate() === 28);
+ok("next occurrence rolls to tomorrow",
+  Routine.nextOccurrence(rt.reminders[0], new Date(2026, 11, 28, 19, 0)).getDate() === 29);
+ok("not due before time", Routine.dueReminders(rt, rNow).length === 0);
+let due1 = Routine.dueReminders(rt, new Date(2026, 11, 28, 18, 5));
+ok("due after time, marked missed", due1.length === 1 && due1[0].missed === true);
+let fired = Routine.fireReminder(rt, rt.reminders[0].id, due1[0].at, new Date(2026, 11, 28, 18, 5));
+rt = fired.state;
+ok("fired once per slot", Routine.dueReminders(rt, new Date(2026, 11, 28, 18, 6)).length === 0 &&
+  rt.totalRung === 1);
+ok("daily fires again next day",
+  Routine.dueReminders(rt, new Date(2026, 11, 29, 18, 1)).length === 1);
+let onceAdd = Routine.addReminder(rt, { label: "Call mama", time: "19:30", repeat: "once" }, rNow);
+rt = onceAdd.state;
+let onceFired = Routine.fireReminder(rt, onceAdd.reminder.id,
+  new Date(2026, 11, 28, 19, 30), new Date(2026, 11, 28, 19, 30));
+ok("once reminder switches off after ringing",
+  onceFired.reminder.enabled === false &&
+  Routine.nextOccurrence(onceFired.reminder, rNow) === null);
+rt = onceFired.state;
+let snoozed = Routine.snoozeReminder(rt, rt.reminders[0].id, 10, new Date(2026, 11, 28, 18, 5));
+ok("snooze sets near occurrence",
+  Routine.nextOccurrence(snoozed.state.reminders[0], new Date(2026, 11, 28, 18, 6)).getMinutes() === 15 &&
+  Routine.dueReminders(snoozed.state, new Date(2026, 11, 28, 18, 16)).length === 1);
+let toggled = Routine.toggleReminder(rt, rt.reminders[0].id);
+ok("toggle off hides from next", toggled.reminder.enabled === false &&
+  Routine.nextReminder(toggled.state, rNow) === null);
+let removed = Routine.removeReminder(rt, rt.reminders[0].id);
+ok("remove reminder", removed.removed && removed.state.reminders.length === 1);
+let wk = Routine.addReminder(Routine.normaliseRoutine(null, rNow),
+  { label: "Study", time: "16:00", repeat: "weekdays" }, new Date(2026, 11, 25, 9, 0));
+/* Fri 25 Dec 2026 17:00 -> next is Mon 28 */
+ok("weekdays skip weekend",
+  Routine.nextOccurrence(wk.reminder, new Date(2026, 11, 25, 17, 0)).getDate() === 28);
+let lateCreate = Routine.addReminder(Routine.normaliseRoutine(null, rNow),
+  { label: "Wake up", time: "07:00", repeat: "daily" }, new Date(2026, 11, 28, 9, 0));
+ok("creating past-time daily does not instantly miss",
+  Routine.dueReminders(lateCreate.state, new Date(2026, 11, 28, 9, 5)).length === 0 &&
+  Routine.nextOccurrence(lateCreate.reminder, new Date(2026, 11, 28, 9, 5)).getDate() === 29);
+let preset = Routine.applyPreset(Routine.normaliseRoutine(null, rNow), "morning", rNow);
+ok("preset adds its set", preset.added === 3 && preset.state.reminders.length === 3);
+let preset2 = Routine.applyPreset(preset.state, "morning", rNow);
+ok("preset re-apply skips duplicates", preset2.added === 0 && preset2.skipped === 3);
+ok("format + countdown labels", Routine.formatTime("18:05") === "6:05 PM" &&
+  Routine.formatTime("00:30") === "12:30 AM" &&
+  Routine.countdownLabel(10 * 60000) === "in 10 minutes" &&
+  Routine.countdownLabel(125 * 60000) === "in 2h 5m");
+let junkRt = Routine.normaliseRoutine({ reminders: [
+  { label: "Ok", time: "08:00", repeat: "bogus", icon: "bogus" },
+  { label: "", time: "08:00" }, { label: "Bad", time: "99:99" }, null],
+  alarmSound: "bogus", care: { date: "2026-12-28", done: { feed: true, bogus: true } } }, rNow);
+ok("normalise routine repairs junk", junkRt.reminders.length === 1 &&
+  junkRt.reminders[0].repeat === "once" && junkRt.reminders[0].icon === "bell" &&
+  junkRt.alarmSound === "chime" && Routine.careCount(junkRt) === 1);
+
+/* care routine */
+let care = Routine.normaliseRoutine(null, rNow);
+let c1 = Routine.markCare(care, "feed", rNow); care = c1.state;
+ok("mark care ticks once", c1.newly && c1.count === 1 &&
+  Routine.markCare(care, "feed", rNow).newly === false);
+ok("unknown care ignored", Routine.markCare(care, "bogus", rNow).newly === false);
+["drink", "chat"].forEach(k => { care = Routine.markCare(care, k, rNow).state; });
+let cHalf = Routine.markCare(care, "play", rNow); care = cHalf.state;
+ok("half routine pays 10 coins", cHalf.count === 4 && cHalf.reward.coins === 10 &&
+  cHalf.reward.label === "half");
+["trick", "music", "photo"].forEach(k => { care = Routine.markCare(care, k, rNow).state; });
+let cFull = Routine.markCare(care, "bath", rNow); care = cFull.state;
+ok("full routine pays 25 coins + xp", cFull.count === 8 && cFull.reward.coins === 25 &&
+  cFull.reward.xp === 15 && cFull.reward.label === "full");
+let nextDay = Routine.normaliseRoutine(care, new Date(2026, 11, 29, 9, 0));
+ok("new day resets care, keeps history", Routine.careCount(nextDay) === 0 &&
+  nextDay.history["2026-12-28"] === 8);
+let streakState = Routine.normaliseRoutine({ history: {
+  "2026-12-26": 8, "2026-12-27": 5, "2026-12-28": 2 } }, rNow);
+ok("streak survives unfinished today", Routine.streak(streakState, rNow) === 2);
+let dots = Routine.weekDots(streakState, rNow);
+ok("week dots shape", dots.length === 7 && dots[6].today && dots[5].state === "half" &&
+  dots[4].state === "full");
+
+/* chat parsing */
+let p1 = Routine.parseRoutineRequest("remind me to drink water at 6pm", rNow);
+ok("parse remind at 6pm", p1.type === "add" && p1.label === "Drink water" &&
+  p1.time === "18:00" && p1.repeat === "once" && p1.icon === "drop");
+let p2 = Routine.parseRoutineRequest("remind me in 10 minutes to stretch", rNow);
+ok("parse remind in 10 minutes", p2.type === "add" && p2.time === "16:10" &&
+  p2.label === "Stretch");
+let p3 = Routine.parseRoutineRequest("remind me make I call mama for 7:30pm", rNow);
+ok("parse pidgin reminder", p3.type === "add" && p3.label === "Call mama" && p3.time === "19:30");
+let p4 = Routine.parseRoutineRequest("wake me at 6am every weekday", rNow);
+ok("parse wake weekdays", p4.type === "add" && p4.label === "Wake up" &&
+  p4.time === "06:00" && p4.repeat === "weekdays");
+let p5 = Routine.parseRoutineRequest("set a reminder to study every day at 16:00", rNow);
+ok("parse daily study", p5.type === "add" && p5.repeat === "daily" && p5.icon === "book");
+ok("parse list/open/delete/snooze",
+  Routine.parseRoutineRequest("my reminders", rNow).type === "list" &&
+  Routine.parseRoutineRequest("open my routine", rNow).type === "open" &&
+  Routine.parseRoutineRequest("delete the drink water reminder", rNow).query === "drink water" &&
+  Routine.parseRoutineRequest("snooze 10 minutes", rNow).minutes === 10);
+ok("parse need-time asks", Routine.parseRoutineRequest("remind me to pray", rNow).type === "need-time");
+ok("parse leaves memory + chat alone",
+  Routine.parseRoutineRequest("remember that I like rice", rNow) === null &&
+  Routine.parseRoutineRequest("tell me a joke", rNow) === null &&
+  Routine.parseRoutineRequest("what do you remember", rNow) === null &&
+  Routine.parseRoutineRequest("", rNow) === null);
+let pPast = Routine.parseRoutineRequest("remind me to sleep at 7am", rNow);
+ok("past once time rolls to tomorrow", pPast.when.getDate() === 29);
+ok("help mentions reminders",
+  /remind me to drink water/.test(Brain.chatReply("what can you do", ctx).text));
 
 
 console.log("\n" + pass + " passed, " + fail + " failed");

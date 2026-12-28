@@ -118,7 +118,12 @@
     caption: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M7 15.5h6M7 12h10"/>',
     expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
     aperture: '<circle cx="12" cy="12" r="9"/><path d="M14.5 5.5L9 14M19 9.5H10.5M16.5 18.5L11 10M9.5 18.5L15 10M5 14.5h8.5M7.5 5.5L13 14"/>',
-    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.8" cy="6" r=".8" fill="currentColor"/><circle cx="4.8" cy="12" r=".8" fill="currentColor"/><circle cx="4.8" cy="18" r=".8" fill="currentColor"/>'
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.8" cy="6" r=".8" fill="currentColor"/><circle cx="4.8" cy="12" r=".8" fill="currentColor"/><circle cx="4.8" cy="18" r=".8" fill="currentColor"/>',
+    bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
+    calendar: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><circle cx="8.5" cy="14" r=".8" fill="currentColor"/><circle cx="12" cy="14" r=".8" fill="currentColor"/><circle cx="15.5" cy="14" r=".8" fill="currentColor"/>',
+    repeat: '<path d="M17 3.5l3 3-3 3M20 6.5H8a4 4 0 0 0-4 4v1M7 20.5l-3-3 3-3M4 17.5h12a4 4 0 0 0 4-4v-1"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    alarm: '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.5 1.5M5.5 3.5L3 6M18.5 3.5L21 6"/>'
   };
   function icon(name, size) {
     size = size || 22;

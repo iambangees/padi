@@ -133,5 +133,25 @@ polish pass before done.
   page never scrolls, Padi shifts up/side and stays visible while tools
   change him in real time; tap open tab / close button / Escape closes a
   sheet; safe-area aware, 360px + desktop tested. SW padi-v11.
-- [ ] **Day 9 — Routines / reminders**
+- [x] **Day 9 — Routines / reminders** (2026-12-28): new Day tab
+  (site/routine.js pure logic) — 8-item daily care routine (feed, water,
+  chat, game, trick, music, photo, bath) ticked automatically by doing
+  each thing anywhere in the app, half-day 10-coin and full-day
+  25-coin + XP rewards, 7-day dots and a streak; reminders with label,
+  time, repeat (once/daily/weekdays/weekends) and 10 icons, 8 quick
+  ideas, 4 one-tap routine packs (Morning Glow, Study Sprint, Healthy
+  Day, Wind Down, duplicates skipped), 4 alarm sounds, next-reminder
+  countdown, toggle/snooze/delete per reminder. Due reminders ring an
+  alarm card over the stage (sound pattern, vibration, Done pays
+  3 coins, Snooze 5/10 re-rings), optional browser notifications while
+  minimised, and missed reminders (app closed at the time) greet the
+  owner on return instead of vanishing. Chat creates/lists/deletes/
+  snoozes in English and Pidgin ("remind me to drink water at 6pm",
+  "remind me in 10 minutes to stretch", "remind me make I call mama
+  for 7:30pm", "wake me at 6am every weekday"); greeting mentions the
+  next reminder. Tests 346 unit + 142 browser. SW padi-v12.
+  Honest limit: a web page cannot ring while fully closed and there is
+  no push server — alarms ring while Padi is open, pop up while
+  minimised only with notification permission, and missed ones are
+  caught up on return.
 - [ ] **Day 10 — Hardening / perf**

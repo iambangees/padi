@@ -9,7 +9,7 @@ Live: https://iambangees.github.io/padi/
 - **Full-screen stage**: Padi fills the whole screen and every tool floats
   inside it — meters and wallet over the room, action buttons and the tab
   dock at the bottom, and Chat / Feed / Tricks / Music / Photo / Games /
-  Style opening as sheets over the stage (a side panel on desktop) that
+  Style / Day opening as sheets over the stage (a side panel on desktop) that
   scroll internally only. The page never scrolls, and he stays visible
   while you dress him, feed him or change his face, so every change shows
   in real time. Tap the open tab, the close button or Escape for the full
@@ -78,6 +78,15 @@ Live: https://iambangees.github.io/padi/
   poses, 7 frames, 7 filters, sticker sets, captions, date stamp, four
   shapes, self-timer, burst of three, session gallery, save and share.
   First three photos a day earn coins.
+- **Routines + reminders** (Day tab, or say "remind me to drink water
+  at 6pm"): an 8-item daily care routine ticked by actually doing things
+  with Padi (feed, water, chat, game, trick, music, photo, bath) with
+  half/full-day coin rewards, a 7-day view and a streak; plus reminders
+  with repeat rules (once, daily, weekdays, weekends), 8 quick ideas,
+  4 one-tap routine packs (Morning Glow, Study Sprint, Healthy Day,
+  Wind Down), 4 alarm sounds, snooze and done rewards. Chat creates,
+  lists and deletes them in English or Pidgin ("remind me make I call
+  mama for 7:30pm"). Missed reminders greet you on return.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 
 ## Honest limits
@@ -88,6 +97,10 @@ Live: https://iambangees.github.io/padi/
   expressive, not a Pixar model.
 - Chat brain is rule-based personality, not a cloud AI. It never sends your
   words anywhere.
+- Reminders ring while Padi is open (notifications can pop up while he
+  is minimised if you allow them). A web page cannot ring while fully
+  closed and there is no push server, so missed reminders are shown on
+  your next visit instead of being lost.
 - Photo mode is AR-ish, not true AR: Padi is a 3D overlay you drag and
   scale by hand — he does not track faces or surfaces. Camera pictures
   stay on the device unless you save or share them; session shots are
