@@ -87,6 +87,15 @@ Live: https://iambangees.github.io/padi/
   Wind Down), 4 alarm sounds, snooze and done rewards. Chat creates,
   lists and deletes them in English or Pidgin ("remind me make I call
   mama for 7:30pm"). Missed reminders greet you on return.
+- **Performance + backup** (Style tab, or say "battery saver" / "how
+  fast are you"): Auto quality watches the frame rate and steps
+  sharpness and shadows down on weaker phones (and up again when
+  there's headroom), with Smoothest, Balanced and Battery saver
+  modes, a live frames-per-second readout, and a low-battery guard.
+  Saves are validated on load, a safety copy is kept on the device,
+  and you can download a backup file, restore it on another phone,
+  or start over. A graphics hiccup shows a restore card instead of a
+  frozen pet.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 
 ## Honest limits

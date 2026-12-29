@@ -1007,5 +1007,87 @@ ok("help mentions reminders",
   /remind me to drink water/.test(Brain.chatReply("what can you do", ctx).text));
 
 
+// Day 10 — performance governor + save hardening
+const Perf = require("./site/perf.js");
+ok("perf tiers + modes catalogued", Perf.TIERS.length === 4 && Perf.MODES.length === 4 &&
+  Perf.TIERS[3].fpsCap === 30 && Perf.TIERS[3].shadow === 0);
+ok("initial tier: strong phone starts high",
+  Perf.initialTier({ deviceMemory: 8, hardwareConcurrency: 8, pixelRatio: 2, screenPixels: 1000000 }) === 0);
+ok("initial tier: weak phone starts light",
+  Perf.initialTier({ deviceMemory: 1, hardwareConcurrency: 2 }) === 3);
+ok("initial tier: unknown hints assume fine", Perf.initialTier({}) === 0);
+ok("battery floor caps only when low + unplugged",
+  Perf.batteryFloor(0.1, false) === 3 && Perf.batteryFloor(0.2, false) === 2 &&
+  Perf.batteryFloor(0.1, true) === 0 && Perf.batteryFloor(0.8, false) === 0 &&
+  Perf.batteryFloor(undefined, false) === 0);
+let gov = Perf.createGovernor("auto", {});
+ok("governor starts at hinted tier", gov.tier === 0 && gov.mode === "auto");
+let changed = null;
+for (let i = 0; i < 59; i++) changed = gov.feed(40);
+ok("one bad window not judged early", changed === null && gov.tier === 0);
+changed = gov.feed(40);
+ok("slow window steps down", changed === 1 && gov.tier === 1);
+for (let i = 0; i < 240; i++) gov.feed(40);
+ok("cooldown holds tier still", gov.tier === 1);
+for (let i = 0; i < 60; i++) changed = gov.feed(40);
+ok("still slow steps down again", gov.tier === 2);
+for (let i = 0; i < 240; i++) gov.feed(8); /* burn the cooldown */
+for (let i = 0; i < 120; i++) gov.feed(8); /* two good windows */
+ok("two good windows do not step up yet", gov.tier === 2);
+for (let i = 0; i < 60; i++) changed = gov.feed(8);
+ok("three good windows step up", gov.tier === 1);
+ok("tab-switch gaps ignored", gov.feed(5000) === null && gov.feed(0) === null && gov.feed(NaN) === null);
+let govSaver = Perf.createGovernor("saver", {});
+ok("manual saver pins tier 3", govSaver.tier === 3);
+for (let i = 0; i < 300; i++) govSaver.feed(8);
+ok("manual mode never adapts", govSaver.tier === 3 && govSaver.changes === 0);
+ok("setMode smooth pins high", govSaver.setMode("smooth", {}) === 0 && govSaver.tier === 0);
+let govBatt = Perf.createGovernor("auto", {});
+ok("low battery forces floor in auto", govBatt.setBattery(0.1, false) === 3 && govBatt.tier === 3);
+for (let w = 0; w < 4; w++) {
+  for (let i = 0; i < 240; i++) govBatt.feed(8);
+  for (let i = 0; i < 60; i++) govBatt.feed(8);
+}
+ok("battery floor blocks step-up", govBatt.tier === 3);
+ok("fps estimate sane", govBatt.fps() > 60);
+let core = Perf.sanitiseCore({ petName: "  Bobo\u0007  ", userName: 42, coins: NaN,
+  xp: -50, level: 0, meters: { hunger: 250, happiness: "lots", energy: -3 },
+  quality: "turbo", movement: "fly", voicePitch: 9999, pidgin: "yes" });
+ok("sanitise repairs corrupt core", core.petName === "Bobo" && core.userName === "" &&
+  core.coins === 40 && core.xp === 0 && core.level === 1 &&
+  core.meters.hunger === 100 && core.meters.happiness === 78 && core.meters.energy === 0 &&
+  core.quality === "auto" && core.movement === "wander" && core.voicePitch === 160 &&
+  core.pidgin === false, JSON.stringify(core));
+ok("sanitise survives junk input", Perf.sanitiseCore(null).petName === "Padi" &&
+  Perf.sanitiseCore("nope").coins === 40 && Perf.sanitiseCore([1, 2]).level === 1);
+ok("sanitise keeps good values", (() => {
+  const c = Perf.sanitiseCore({ petName: "Zuri", coins: 321, level: 7, quality: "saver",
+    movement: "zoomies", meters: { hunger: 55, happiness: 66, energy: 77 } });
+  return c.petName === "Zuri" && c.coins === 321 && c.level === 7 &&
+    c.quality === "saver" && c.movement === "zoomies" && c.meters.energy === 77;
+})());
+let backup = Perf.makeBackup({ petName: "Bobo", coins: 99, level: 4, meters: {} }, 1700000000000);
+ok("backup wraps state with marker", backup.kind === "padi-backup" && backup.app === "padi" &&
+  backup.state.coins === 99 && /2023/.test(backup.savedAt));
+let vOk = Perf.validateBackup(backup);
+ok("validate accepts own backup", vOk.ok && vOk.core.petName === "Bobo" && vOk.core.coins === 99);
+ok("validate accepts bare old save", Perf.validateBackup({ petName: "Old", coins: 5 }).ok);
+ok("validate rejects junk kindly", !Perf.validateBackup(null).ok &&
+  !Perf.validateBackup({ hello: "world" }).ok &&
+  !Perf.validateBackup({ kind: "padi-backup", app: "other", state: { petName: "X" } }).ok &&
+  typeof Perf.validateBackup(42).reason === "string");
+ok("formatBytes readable", Perf.formatBytes(500) === "500 B" &&
+  Perf.formatBytes(2048) === "2 KB" && Perf.formatBytes(1572864) === "1.5 MB");
+ok("perf chat parse modes", Perf.parsePerfRequest("battery saver please").mode === "saver" &&
+  Perf.parsePerfRequest("save my battery").mode === "saver" &&
+  Perf.parsePerfRequest("full quality!").mode === "smooth" &&
+  Perf.parsePerfRequest("balanced mode").mode === "balanced" &&
+  Perf.parsePerfRequest("auto quality").mode === "auto");
+ok("perf chat parse status + backup", Perf.parsePerfRequest("how fast are you").type === "status" &&
+  Perf.parsePerfRequest("download backup").type === "backup");
+ok("perf chat leaves normal chat alone", Perf.parsePerfRequest("tell me a joke") === null &&
+  Perf.parsePerfRequest("save me a seat") === null && Perf.parsePerfRequest("") === null);
+
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

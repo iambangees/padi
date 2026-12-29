@@ -648,3 +648,21 @@ h1{font-size:21px}
 .alarm-actions{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:16px}
 @media (prefers-reduced-motion:reduce){.alarm-icon,.alarm-card{animation:none}}
 @media (max-width:420px){.reminder-form{grid-template-columns:1fr 118px}}
+
+/* Day 10 — performance + hardening */
+.perf-readout{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.perf-stat{border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.06);
+  border-radius:14px;padding:9px 6px;text-align:center}
+.perf-stat b{display:block;font-size:16px;line-height:1.15}
+.perf-stat span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.backup-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:11px}
+.btn-ghost.danger{color:var(--danger);border-color:rgba(255,123,123,.5)}
+.context-card{position:absolute;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(88%,360px);display:flex;gap:13px;padding:18px;border-radius:22px;
+  background:rgba(29,39,72,.96);border:1px solid rgba(79,224,192,.5);
+  box-shadow:0 24px 60px rgba(0,0,0,.55);animation:alarmIn .3s cubic-bezier(.2,.9,.3,1.25)}
+.context-card[hidden]{display:none}
+.context-card p{color:var(--muted);font-size:13px;line-height:1.45;margin:5px 0 12px}
+.context-icon{flex:0 0 auto;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;
+  background:linear-gradient(140deg,var(--teal),#3aa0ff);color:#06231c}
+@media (prefers-reduced-motion:reduce){.context-card{animation:none}}

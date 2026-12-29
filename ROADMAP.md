@@ -154,4 +154,25 @@ polish pass before done.
   no push server — alarms ring while Padi is open, pop up while
   minimised only with notification permission, and missed ones are
   caught up on return.
-- [ ] **Day 10 — Hardening / perf**
+- [x] **Day 10 — Hardening / perf** (2026-12-29): adaptive render
+  quality (site/perf.js pure logic) — 4 tiers (pixel ratio, shadow
+  size, 30fps cap at the bottom) and a governor that steps down after
+  one slow 60-frame window, climbs back only after three fast ones,
+  with a cooldown against oscillation; Auto starts from device hints
+  (memory, cores, screen density, data saver) and a low unplugged
+  battery floors it at Light/Battery saver. Manual Smoothest /
+  Balanced / Battery saver modes, live FPS/quality/sharpness/save-size
+  readout in Style, chat control ("battery saver", "full quality",
+  "how fast are you", Pidgin replies). Save hardening — every core
+  field type-checked and clamped on load, rotating on-device safety
+  copy every 5 minutes, corrupt main save recovers from it with a
+  greeting, save on pagehide/hide, downloadable backup file with
+  validated restore (current Padi kept as safety copy first) and a
+  double-confirmed start-over; restore/reset suspend the exit-save so
+  they cannot be overwritten on reload. WebGL context loss shows a
+  restore card and resumes on context return instead of freezing.
+  Tests 376 unit + 150 browser (real context lose/restore and
+  corrupt-save recovery covered). SW padi-v13.
+  Honest limit: Auto judges by frame time, so a hot phone throttling
+  mid-session steps down — that is the point; real-device feel is
+  still his phone proof. Roadmap complete: Days 1–10 all shipped.

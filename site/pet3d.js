@@ -132,6 +132,14 @@
     this.canvas = canvas;
     this.onPoke = opts.onPoke || function () {};
     this.onExpression = opts.onExpression || function () {};
+    /* Day 10 hardening/perf: frame feed for the quality governor,
+       context-loss callbacks, current render tier. */
+    this.onFrame = opts.onFrame || function () {};
+    this.onContextLost = opts.onContextLost || function () {};
+    this.onContextRestored = opts.onContextRestored || function () {};
+    this.quality = { pixelRatio: 2, shadow: 1024, fpsCap: 0 };
+    this.contextLost = false;
+    this._capAccum = 0;
     this.mood = "good";
     /* Day 3 facial expression state: blended parameter rig. */
     this.expressionName = "content";
@@ -187,7 +195,56 @@
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) self.stop(); else self.start();
     });
+    /* GPU context loss (driver reset, too many tabs, heat): stop the
+       loop honestly, let the app show a restore card, and resume the
+       moment the browser hands the context back. preventDefault is
+       what allows restoration at all. */
+    canvas.addEventListener("webglcontextlost", function (e) {
+      e.preventDefault();
+      self.contextLost = true;
+      self.stop();
+      self.onContextLost();
+    });
+    canvas.addEventListener("webglcontextrestored", function () {
+      self.contextLost = false;
+      self.resize();
+      self.start();
+      self.onContextRestored();
+    });
   }
+
+  /* Apply a render-quality tier (Day 10): pixel ratio, shadow map
+     size (0 = shadows off) and an optional frame cap. Shadow size
+     changes need the old map disposed or Three keeps the old size. */
+  PadiPet.prototype.setQuality = function (tier) {
+    tier = tier || {};
+    var pr = Math.min(window.devicePixelRatio || 1,
+      typeof tier.pixelRatio === "number" ? tier.pixelRatio : 2);
+    var shadow = typeof tier.shadow === "number" ? tier.shadow : 1024;
+    this.quality = { pixelRatio: pr, shadow: shadow,
+      fpsCap: typeof tier.fpsCap === "number" ? tier.fpsCap : 0 };
+    if (this.renderer) {
+      this.renderer.setPixelRatio(pr);
+      if (this.sun) {
+        this.sun.castShadow = shadow > 0;
+        if (shadow > 0 && this.sun.shadow.mapSize.x !== shadow) {
+          this.sun.shadow.mapSize.set(shadow, shadow);
+          if (this.sun.shadow.map) {
+            this.sun.shadow.map.dispose();
+            this.sun.shadow.map = null;
+          }
+        }
+      }
+      this.resize();
+    }
+    return this.qualityState();
+  };
+  PadiPet.prototype.qualityState = function () {
+    return { pixelRatio: this.quality.pixelRatio,
+      shadow: this.quality.shadow, fpsCap: this.quality.fpsCap,
+      contextLost: this.contextLost,
+      canvasWidth: this.canvas.width, canvasHeight: this.canvas.height };
+  };
 
   PadiPet.prototype._build = function () {
     var renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
@@ -1188,7 +1245,18 @@
     (function loop() {
       if (!self.running) return;
       requestAnimationFrame(loop);
-      var dt = Math.min(self.clock.getDelta(), 0.085);
+      var rawDt = self.clock.getDelta();
+      /* Battery-saver frame cap: bank the time and update+render at
+         the capped rate, so motion stays correct, just less often. */
+      if (self.quality.fpsCap > 0) {
+        self._capAccum += rawDt;
+        if (self._capAccum < 1 / self.quality.fpsCap) return;
+        rawDt = self._capAccum;
+        self._capAccum = 0;
+      }
+      /* report the rendered-frame interval, cap included */
+      self.onFrame(rawDt * 1000);
+      var dt = Math.min(rawDt, 0.085);
       self.elapsed += dt;
       self._update(dt);
       self.renderer.render(self.scene, self.camera);

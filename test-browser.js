@@ -1258,6 +1258,82 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await sleep(400);
 
+
+  // Day 10 — performance modes, backup, context loss, save recovery
+  await page.evaluate(() => document.querySelector('[data-panel="style"]').click());
+  await sleep(500);
+  ok("quality chips + readout render", await page.evaluate(() =>
+    document.querySelectorAll("#qualityRow .chip").length === 4 &&
+    document.querySelectorAll("#perfReadout .perf-stat").length === 4 &&
+    /quality/.test(document.getElementById("qualityHint").textContent)));
+  await page.evaluate(() => document.getElementById("qualityRow").scrollIntoView({ block: "center" }));
+  await sleep(400);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-performance.png") });
+  await page.click('[data-quality="saver"]');
+  await sleep(400);
+  const saver = await page.evaluate(() => window.__padi.perf.snapshot());
+  ok("battery saver pins gentle tier", saver.quality === "saver" &&
+    saver.governor.tier === 3 && saver.pet.fpsCap === 30 && saver.pet.shadow === 0,
+    JSON.stringify(saver));
+  const perfChat = await page.evaluate(() => {
+    const r1 = window.__padi.handleChat("full quality", true);
+    const afterSmooth = window.__padi.state.quality;
+    const r2 = window.__padi.handleChat("how fast are you", true);
+    window.__padi.handleChat("auto quality", true);
+    return { afterSmooth, status: r2.text, final: window.__padi.state.quality,
+      shadow: window.__padi.perf.snapshot().pet.shadow };
+  });
+  ok("chat switches quality modes", perfChat.afterSmooth === "smooth" &&
+    perfChat.final === "auto" && /frames a second/.test(perfChat.status),
+    JSON.stringify(perfChat));
+  await page.evaluate(() => document.getElementById("btnBackup").scrollIntoView({ block: "center" }));
+  await sleep(300);
+  await page.click("#btnBackup");
+  await sleep(400);
+  ok("backup download prepared", await page.evaluate(() =>
+    /Backup downloaded/.test(document.getElementById("backupStatus").textContent) &&
+    !!localStorage.getItem("padi-v1-backup")));
+  ok("backup validation in page", await page.evaluate(() => {
+    const P = window.__padi.perf.api;
+    return P.validateBackup(P.makeBackup(window.__padi.state, Date.now())).ok &&
+      !P.validateBackup({ nope: true }).ok;
+  }));
+  // real GPU context loss + restore
+  await page.evaluate(() => {
+    window.__loseExt = window.__padi.pet.renderer.getContext()
+      .getExtension("WEBGL_lose_context");
+    window.__loseExt.loseContext();
+  });
+  await sleep(600);
+  ok("context loss shows restore card", await page.evaluate(() =>
+    !document.getElementById("contextCard").hidden &&
+    window.__padi.pet.contextLost === true));
+  await page.evaluate(() => window.__loseExt.restoreContext());
+  await sleep(900);
+  ok("context restore brings Padi back", await page.evaluate(() =>
+    document.getElementById("contextCard").hidden &&
+    window.__padi.pet.contextLost === false && window.__padi.pet.running));
+  // corrupt main save recovers from the safety copy
+  await page.evaluate(() => {
+    window.__padi.perf.suspendSave();
+    const good = JSON.parse(localStorage.getItem("padi-v1"));
+    good.petName = "Recovered";
+    localStorage.setItem("padi-v1-backup", JSON.stringify(good));
+    localStorage.setItem("padi-v1", "{corrupt!!!");
+  });
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+  await sleep(1800);
+  ok("corrupt save recovers from backup", await page.evaluate(() =>
+    window.__padi.perf.recoveredSave === true &&
+    window.__padi.state.petName === "Recovered" &&
+    /safety copy/.test(document.body.innerText)));
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem("padi-v1"));
+    s.petName = "Padi";
+    localStorage.setItem("padi-v1", JSON.stringify(s));
+    localStorage.setItem("padi-v1-backup", JSON.stringify(s));
+  });
+
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
     parseFloat(document.getElementById("meterHunger").style.width) > 0));

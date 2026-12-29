@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Padi — my phone pet</title>
-<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, poses for photos with your camera behind him, keeps your daily routine and rings your reminders, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
+<meta name="description" content="Padi is your personal phone pet: a real 3D character with 12 blended facial expressions who talks back, remembers what you teach him, teaches you Pidgin, sings six sing-along songs with karaoke lyrics, dances six choreographies on the beat, poses for photos with your camera behind him, keeps your daily routine and rings your reminders, adapts its graphics to your phone and backs up to a file you own, backflips, walks around his room, plays three mini-games with you, dresses up from his own shop, and grows as you care for him.">
 <meta name="theme-color" content="#1d2748">
 <meta property="og:title" content="Padi — my phone pet">
 <meta property="og:description" content="Talk to him, feed him, dress him, teach him tricks. Your personal phone pet.">
@@ -52,6 +52,14 @@
       <div class="emotion-pill" id="emotionPill" aria-label="Current expression"></div>
       <div class="lyric-strip" id="lyricStrip" hidden aria-live="polite"></div>
       <div class="stage-hint" id="stageHint">Tap Padi — or tap the floor, he walks there</div>
+      <div class="context-card" id="contextCard" hidden role="alert">
+        <span class="context-icon" data-icon="shield" data-size="26"></span>
+        <div>
+          <b>Padi's 3D view paused</b>
+          <p>Your phone's graphics hiccuped. He is safe — tap restore and he should pop back. If it keeps happening, Battery saver in Style is gentler.</p>
+          <button class="btn-primary" id="btnContextRestore" type="button"><span data-icon="replay" data-size="16"></span> Restore Padi</button>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -408,6 +416,19 @@
       <button class="chip" data-movement="zoomies"><span data-icon="bolt" data-size="15"></span> Zoomies</button>
     </div>
     <p class="hint">Wander: Padi strolls around the room on his own. Zoomies: fast laps and hops. Tap the floor any time and he walks there.</p>
+    <h3><span data-icon="gauge" data-size="16"></span> Performance</h3>
+    <div class="chip-row" id="qualityRow" role="radiogroup" aria-label="Performance mode"></div>
+    <p class="hint" id="qualityHint"></p>
+    <div class="perf-readout" id="perfReadout" aria-label="Live performance"></div>
+    <h3><span data-icon="shield" data-size="16"></span> Backup and safety</h3>
+    <p class="hint">Everything lives on this phone only. Download a backup file to keep Padi safe or move him to a new phone — restoring replaces the Padi on this phone, so download first if you are unsure.</p>
+    <div class="backup-actions">
+      <button class="btn-secondary" id="btnBackup" type="button"><span data-icon="download" data-size="16"></span> Download backup</button>
+      <button class="btn-secondary" id="btnRestore" type="button"><span data-icon="upload" data-size="16"></span> Restore backup</button>
+      <input type="file" id="restoreFile" accept="application/json,.json" hidden aria-label="Choose a Padi backup file">
+      <button class="btn-ghost danger" id="btnReset" type="button"><span data-icon="trash" data-size="16"></span> Start over</button>
+    </div>
+    <p class="hint" id="backupStatus" role="status"></p>
     <h3>Names</h3>
     <div class="name-grid">
       <label>Pet name <input id="petNameInput" type="text" maxlength="16" placeholder="Padi"></label>
@@ -491,6 +512,7 @@
 <script src="music.js"></script>
 <script src="photo.js"></script>
 <script src="routine.js"></script>
+<script src="perf.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>
