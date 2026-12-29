@@ -1,37 +1,45 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
   var DEFAULTS = {
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
-    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander",
+    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander", quality: "auto",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null, routine: null,
     chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
-  var state;
-  try {
-    state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("padi-v1") || "{}"));
-    state.meters = Object.assign({}, DEFAULTS.meters, state.meters || {});
-    state.games = Games.normaliseRecords(state.games);
-    state.memory = Brain.normaliseMemory(state.memory);
-    state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
-    state.music = Music.normaliseMusic(state.music);
-    state.photo = Photo.normalisePhoto(state.photo);
-    state.routine = Routine.normaliseRoutine(state.routine, new Date());
-  } catch (e) {
-    state = Object.assign({}, DEFAULTS);
-    state.games = Games.normaliseRecords(null);
-    state.memory = Brain.normaliseMemory(null);
-    state.shop = Shop.normaliseShop(null, state.outfit, state.room);
-    state.music = Music.normaliseMusic(null);
-    state.photo = Photo.normalisePhoto(null);
-    state.routine = Routine.normaliseRoutine(null, new Date());
+  /* Day 10 save hardening: a corrupt main save falls back to the
+     rotating on-device backup instead of wiping Padi, and every core
+     field is type-checked/clamped before anything trusts it. */
+  var SAVE_KEY = "padi-v1", SAVE_BACKUP_KEY = "padi-v1-backup";
+  var recoveredSave = false;
+  function readSave(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        ? parsed : null;
+    } catch (e) { return null; }
   }
+  var loadedSave = readSave(SAVE_KEY);
+  if (!loadedSave) {
+    loadedSave = readSave(SAVE_BACKUP_KEY);
+    if (loadedSave) recoveredSave = true;
+  }
+  var state = Object.assign({}, DEFAULTS, loadedSave || {});
+  Object.assign(state, Perf.sanitiseCore(state));
+  state.games = Games.normaliseRecords(state.games);
+  state.memory = Brain.normaliseMemory(state.memory);
+  state.shop = Shop.normaliseShop(state.shop, state.outfit, state.room);
+  state.music = Music.normaliseMusic(state.music);
+  state.photo = Photo.normalisePhoto(state.photo);
+  state.routine = Routine.normaliseRoutine(state.routine, new Date());
   state.room = state.shop.room;
 
   // decay over real elapsed time (cap at 48h so a holiday is not a tragedy)
@@ -41,13 +49,69 @@
   var dailyCoins = 0;
   if (state.lastDay !== today) { dailyCoins = 20; state.coins += 20; state.lastDay = today; }
 
+  var lastBackupWrite = 0;
+  var saveSuspended = false; /* restore/reset: do not overwrite on exit */
   function save() {
+    if (saveSuspended) return;
     state.lastSeen = Date.now();
-    try { localStorage.setItem("padi-v1", JSON.stringify(state)); } catch (e) {}
+    try {
+      var json = JSON.stringify(state);
+      localStorage.setItem(SAVE_KEY, json);
+      /* rotating safety copy, at most every five minutes */
+      if (Date.now() - lastBackupWrite > 300000) {
+        lastBackupWrite = Date.now();
+        try { localStorage.setItem(SAVE_BACKUP_KEY, json); } catch (e2) {}
+      }
+    } catch (e) {}
+  }
+  /* Never lose the last minutes to a tab kill: save on the way out. */
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) save();
+  });
+
+  /* ---------- performance governor (Day 10) ---------- */
+  function perfHints() {
+    return {
+      deviceMemory: navigator.deviceMemory,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      pixelRatio: window.devicePixelRatio || 1,
+      screenPixels: (window.screen ? window.screen.width * window.screen.height : 0),
+      saveData: !!(navigator.connection && navigator.connection.saveData)
+    };
+  }
+  var governor = Perf.createGovernor(state.quality, perfHints());
+  var pet = null;
+  function applyTier() {
+    if (pet) pet.setQuality(Perf.tierByIndex(governor.tier));
+    renderQuality();
+  }
+  function onFrameMs(ms) {
+    if (governor.feed(ms) !== null) applyTier();
+  }
+  if (navigator.getBattery) {
+    navigator.getBattery().then(function (battery) {
+      function batteryCheck() {
+        if (governor.setBattery(battery.level, battery.charging) !== null)
+          applyTier();
+        else renderQuality();
+      }
+      battery.addEventListener("levelchange", batteryCheck);
+      battery.addEventListener("chargingchange", batteryCheck);
+      batteryCheck();
+    }).catch(function () {});
   }
 
   /* ---------- 3D pet ---------- */
-  var pet = new window.PadiPet($("petCanvas"), { onPoke: onPoke, onExpression: renderEmotion });
+  pet = new window.PadiPet($("petCanvas"), {
+    onPoke: onPoke, onExpression: renderEmotion, onFrame: onFrameMs,
+    onContextLost: function () { $("contextCard").hidden = false; },
+    onContextRestored: function () {
+      $("contextCard").hidden = true;
+      toast(state.pidgin ? "I don come back!" : "Padi is back.");
+    }
+  });
+  pet.setQuality(Perf.tierByIndex(governor.tier));
   pet.setFur(state.fur, state.pattern);
   pet.setEquipped(state.shop.equipped);
   pet.setTint(Shop.tintById(state.shop.tint).hex);
@@ -286,6 +350,18 @@
         gainXp(4, 2);
         renderMeters(); save();
         return { text: routineReply, routine: routineReq };
+      }
+    }
+    /* Day 10 performance requests ("battery saver", "how fast are
+       you", "backup") change real settings. */
+    if (!state.chatPending) {
+      var perfReq = Perf.parsePerfRequest(text);
+      if (perfReq) {
+        var perfReply = handlePerfRequest(perfReq);
+        say(perfReply, false);
+        gainXp(3, 1);
+        renderMeters(); save();
+        return { text: perfReply, perf: perfReq };
       }
     }
     /* Day 8 photo requests ("take a selfie", "say cheese") open the
@@ -2276,6 +2352,176 @@
       gainXp(2, 1); save();
     });
   });
+  /* ---------- performance + backup (Day 10) ---------- */
+  function renderQuality() {
+    var row = $("qualityRow");
+    if (!row) return;
+    if (!row.children.length) {
+      Perf.MODES.forEach(function (mode) {
+        var chip = document.createElement("button");
+        chip.className = "chip";
+        chip.type = "button";
+        chip.setAttribute("data-quality", mode.id);
+        chip.setAttribute("role", "radio");
+        chip.innerHTML = Icons.icon(mode.icon, 15) + " " + mode.name;
+        chip.addEventListener("click", function () { setQualityMode(mode.id, true); });
+        row.appendChild(chip);
+      });
+    }
+    row.querySelectorAll(".chip").forEach(function (chip) {
+      var on = chip.getAttribute("data-quality") === state.quality;
+      chip.classList.toggle("selected", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+    var tier = Perf.tierByIndex(governor.tier);
+    var mode = Perf.modeById(state.quality);
+    $("qualityHint").textContent = mode.blurb + ". Right now: " +
+      tier.name.toLowerCase() + " quality — " + tier.blurb.toLowerCase() + "." +
+      (state.quality === "auto" && governor.floor > 0
+        ? " Battery is low, so Auto is being extra gentle." : "");
+    renderPerfReadout();
+  }
+  function renderPerfReadout() {
+    var box = $("perfReadout");
+    if (!box) return;
+    var snap = governor.snapshot();
+    var saveBytes = 0;
+    try { saveBytes = (localStorage.getItem(SAVE_KEY) || "").length; } catch (e) {}
+    var stats = [
+      [snap.fps || "—", "frames / sec"],
+      [Perf.tierByIndex(snap.tier).name, "quality"],
+      [pet ? pet.qualityState().pixelRatio.toFixed(2).replace(/0$/, "") + "x" : "—", "sharpness"],
+      [Perf.formatBytes(saveBytes), "save size"]
+    ];
+    box.innerHTML = stats.map(function (s) {
+      return '<div class="perf-stat"><b>' + s[0] + "</b><span>" + s[1] + "</span></div>";
+    }).join("");
+  }
+  setInterval(renderPerfReadout, 1000);
+  function setQualityMode(modeId, announce) {
+    state.quality = Perf.modeById(modeId).id;
+    governor.setMode(state.quality, perfHints());
+    applyTier();
+    save();
+    if (announce) {
+      pet.play(state.quality === "saver" ? "sleep" : "wave");
+      SFX.pop();
+      say(qualityReply(), false);
+    }
+    return state.quality;
+  }
+  function qualityReply() {
+    var tier = Perf.tierByIndex(governor.tier);
+    if (state.pidgin) {
+      if (state.quality === "saver") return "Battery saver don enter. I go move gentle-gentle so your battery go last.";
+      if (state.quality === "smooth") return "Smoothest mode! Full shine, no manage-manage.";
+      if (state.quality === "balanced") return "Balanced mode set. Steady as she goes.";
+      return "Auto mode: I go adjust myself as your phone need am. Now na " + tier.name.toLowerCase() + " quality.";
+    }
+    if (state.quality === "saver") return "Battery saver on. I will move gently so your battery lasts.";
+    if (state.quality === "smooth") return "Smoothest mode. Full shine, no compromises.";
+    if (state.quality === "balanced") return "Balanced mode set. Steady and easy.";
+    return "Auto mode: I adjust myself to your phone. Right now that is " + tier.name.toLowerCase() + " quality.";
+  }
+  function handlePerfRequest(req) {
+    if (req.type === "mode") { setQualityMode(req.mode, false); return qualityReply(); }
+    if (req.type === "backup") {
+      switchPanel("style");
+      return state.pidgin
+        ? "Your backup dey for Style, under Backup and safety. Tap Download backup make you keep am safe."
+        : "Your backup lives in Style, under Backup and safety. Tap Download backup to keep a copy safe.";
+    }
+    var snap = governor.snapshot();
+    return state.pidgin
+      ? "I dey run about " + snap.fps + " frames per second for " +
+        Perf.tierByIndex(snap.tier).name.toLowerCase() + " quality (" +
+        Perf.modeById(state.quality).name + " mode)."
+      : "I am running at about " + snap.fps + " frames a second on " +
+        Perf.tierByIndex(snap.tier).name.toLowerCase() + " quality (" +
+        Perf.modeById(state.quality).name + " mode).";
+  }
+  renderQuality();
+
+  function downloadBackup() {
+    save();
+    var backup = Perf.makeBackup(state, Date.now());
+    var blob = new Blob([JSON.stringify(backup, null, 2)],
+      { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    var day = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = "padi-backup-" + day + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    $("backupStatus").textContent = "Backup downloaded (" +
+      Perf.formatBytes(blob.size) + "). Keep it somewhere safe.";
+    pet.play("happy"); SFX.chime();
+  }
+  $("btnBackup").addEventListener("click", downloadBackup);
+  $("btnRestore").addEventListener("click", function () { $("restoreFile").click(); });
+  $("restoreFile").addEventListener("change", function () {
+    var file = $("restoreFile").files && $("restoreFile").files[0];
+    $("restoreFile").value = "";
+    if (!file) return;
+    if (file.size > Perf.MAX_BACKUP_BYTES * 2) {
+      $("backupStatus").textContent = "That file is too large to be a Padi backup.";
+      return;
+    }
+    file.text().then(function (text) {
+      var parsed;
+      try { parsed = JSON.parse(text); } catch (e) {
+        $("backupStatus").textContent = "That file is not a Padi backup.";
+        return;
+      }
+      var check = Perf.validateBackup(parsed);
+      if (!check.ok) { $("backupStatus").textContent = check.reason; return; }
+      var who = check.core.petName +
+        (check.core.userName ? ", cared for by " + check.core.userName : "") +
+        ", level " + check.core.level + ", " + check.core.coins + " coins";
+      if (!window.confirm("Restore this backup (" + who + ")? " +
+          "It replaces the Padi on this phone. The current Padi is kept " +
+          "as the safety copy first.")) {
+        $("backupStatus").textContent = "Restore cancelled. Nothing changed.";
+        return;
+      }
+      try {
+        var current = localStorage.getItem(SAVE_KEY);
+        if (current) localStorage.setItem(SAVE_BACKUP_KEY, current);
+        localStorage.setItem(SAVE_KEY, JSON.stringify(check.state));
+      } catch (e) {
+        $("backupStatus").textContent = "Restore failed: storage is full or blocked.";
+        return;
+      }
+      saveSuspended = true;
+      $("backupStatus").textContent = "Backup restored. Waking " + check.core.petName + " up...";
+      setTimeout(function () { location.reload(); }, 600);
+    }).catch(function () {
+      $("backupStatus").textContent = "That file could not be read.";
+    });
+  });
+  $("btnReset").addEventListener("click", function () {
+    if (!window.confirm("Start over with a brand-new Padi? Coins, outfits, " +
+        "memories and reminders on this phone will be cleared. " +
+        "Download a backup first if you might want them back.")) return;
+    if (!window.confirm("Really start over? This cannot be undone.")) return;
+    saveSuspended = true;
+    try {
+      localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(SAVE_BACKUP_KEY);
+    } catch (e) {}
+    location.reload();
+  });
+  $("btnContextRestore").addEventListener("click", function () {
+    /* If the browser has not restored the context itself, a reload is
+       the honest way back — the save is already on the device. */
+    save();
+    if (pet.contextLost) location.reload();
+    else $("contextCard").hidden = true;
+  });
+
   $("petNameInput").value = state.petName;
   $("userNameInput").value = state.userName;
   $("btnSaveNames").addEventListener("click", function () {
@@ -3554,6 +3800,9 @@
   renderMeters(); renderTricks(); renderMusic(); renderPhoto(); renderDay(); save();
   setTimeout(checkReminders, 1500); /* missed reminders greet you */
   var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
+  if (recoveredSave) greet += state.pidgin
+    ? " My main save spoil small, but I recover from my safety copy. Nothing loss!"
+    : " My main save was damaged, but I recovered from my safety copy. Nothing lost.";
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
   if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
   var callback = Brain.memoryCallback(state.memory, state.pidgin,
@@ -3581,6 +3830,14 @@
     } };
   window.__padi.voice = Voice;
   window.__padi.face = Face;
+  window.__padi.perf = { api: Perf, governor: governor,
+    setQualityMode: setQualityMode, downloadBackup: downloadBackup,
+    suspendSave: function () { saveSuspended = true; },
+    recoveredSave: recoveredSave,
+    snapshot: function () {
+      return { governor: governor.snapshot(), quality: state.quality,
+        pet: pet.qualityState(), recoveredSave: recoveredSave };
+    } };
   window.__padi.playRepeatWithBuffer = function (buf) { lastBuffer = buf; $("btnReplay").hidden = false; playRepeat(); };
   window.__padi.doAction = doAction;
   window.__padi.music = { api: Music, start: startPerformance,

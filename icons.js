@@ -123,7 +123,10 @@
     calendar: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><circle cx="8.5" cy="14" r=".8" fill="currentColor"/><circle cx="12" cy="14" r=".8" fill="currentColor"/><circle cx="15.5" cy="14" r=".8" fill="currentColor"/>',
     repeat: '<path d="M17 3.5l3 3-3 3M20 6.5H8a4 4 0 0 0-4 4v1M7 20.5l-3-3 3-3M4 17.5h12a4 4 0 0 0 4-4v-1"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
-    alarm: '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.5 1.5M5.5 3.5L3 6M18.5 3.5L21 6"/>'
+    alarm: '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.5 1.5M5.5 3.5L3 6M18.5 3.5L21 6"/>',
+    gauge: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4.5-5.5"/><circle cx="12" cy="15" r="1.3"/><path d="M4.5 19.5h15"/>',
+    shield: '<path d="M12 3l7 2.5v6c0 4.5-3 7.7-7 9.5-4-1.8-7-5-7-9.5v-6z"/><path d="M9 11.8l2.2 2.2L15.5 9.5"/>',
+    battery: '<rect x="3" y="8" width="15" height="8" rx="2"/><path d="M21 11v2"/><path d="M6.5 11v2M10 11v2M13.5 11v2"/>'
   };
   function icon(name, size) {
     size = size || 22;
