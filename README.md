@@ -96,6 +96,12 @@ Live: https://iambangees.github.io/padi/
   and you can download a backup file, restore it on another phone,
   or start over. A graphics hiccup shows a restore card instead of a
   frozen pet.
+- **Polished first taps**: a friendly boot screen that says so if the
+  connection is slow (with a reload path if it truly stalls), panels you
+  can drag down to close, Undo on deleted reminders, photos and memories,
+  an offline pill that tells the truth while Padi keeps working, scroll
+  fades where more actions hide, and a short first-visit hint tour that
+  retires itself as you learn.
 - Custom SVG icons, zero emoji UI, PWA, state stays on the device.
 
 ## Honest limits

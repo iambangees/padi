@@ -15,6 +15,39 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="boot" id="bootScreen" role="status" aria-live="polite">
+  <div class="boot-card">
+    <span class="boot-paw" aria-hidden="true"><svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="1.8"/><circle cx="12" cy="5.8" r="1.9"/><circle cx="17" cy="8" r="1.8"/><path d="M12 11c3 0 5.5 2.4 5.5 5 0 1.9-1.5 3-3.4 3-1.3 0-2.9-.6-4.2 0-1.9 0-3.4-1.1-3.4-3 0-2.6 2.5-5 5.5-5z"/></svg></span>
+    <b class="boot-title">Padi</b>
+    <p class="boot-status" id="bootStatus">Waking Padi up...</p>
+    <span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <button class="btn-primary boot-reload" id="bootReload" type="button" hidden>Reload Padi</button>
+    <noscript><p class="boot-status">Padi needs JavaScript switched on to wake up.</p></noscript>
+  </div>
+</div>
+<script>
+/* Boot watchdog: runs before every other script so a failed or slow
+   load is never a silent blank screen. app.js calls __padiBootReady. */
+(function () {
+  var status = document.getElementById("bootStatus");
+  var reload = document.getElementById("bootReload");
+  var slow = setTimeout(function () {
+    status.textContent = "Still waking Padi up \u2014 slow connection? Hang on a little.";
+  }, 6000);
+  var stuck = setTimeout(function () {
+    status.textContent = "Padi is taking too long to wake. Check your connection, then reload.";
+    reload.hidden = false;
+  }, 14000);
+  reload.addEventListener("click", function () { location.reload(); });
+  window.__padiBootReady = function () {
+    clearTimeout(slow); clearTimeout(stuck);
+    var boot = document.getElementById("bootScreen");
+    if (!boot) return;
+    boot.classList.add("done");
+    setTimeout(function () { boot.remove(); }, 420);
+  };
+})();
+</script>
 <div class="app">
   <header class="topbar">
     <div class="brand">
@@ -33,14 +66,14 @@
 
   <section class="meters" aria-label="Pet meters">
     <div class="meter"><span data-icon="fish" data-size="16"></span><label for="meterHunger">Belly</label>
-      <div class="bar"><i id="meterHunger"></i></div></div>
+      <div class="bar"><i id="meterHunger" role="meter" aria-label="Belly" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></i></div></div>
     <div class="meter"><span data-icon="heart" data-size="16"></span><label for="meterHappy">Happy</label>
-      <div class="bar happy"><i id="meterHappy"></i></div></div>
+      <div class="bar happy"><i id="meterHappy" role="meter" aria-label="Happiness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></i></div></div>
     <div class="meter"><span data-icon="bolt" data-size="16"></span><label for="meterEnergy">Energy</label>
-      <div class="bar energy"><i id="meterEnergy"></i></div></div>
+      <div class="bar energy"><i id="meterEnergy" role="meter" aria-label="Energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></i></div></div>
     <div class="xp-row">
       <span id="xpLabel">Level 1</span>
-      <div class="bar xp"><i id="meterXp"></i></div>
+      <div class="bar xp"><i id="meterXp" role="meter" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></i></div>
       <span id="moodLabel">Feeling good</span>
     </div>
   </section>
@@ -108,17 +141,17 @@
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Panels">
-    <button role="tab" class="tab" data-panel="chat" aria-selected="false"><span data-icon="chat" data-size="18"></span>Chat</button>
-    <button role="tab" class="tab" data-panel="feed" aria-selected="false"><span data-icon="fish" data-size="18"></span>Feed</button>
-    <button role="tab" class="tab" data-panel="tricks" aria-selected="false"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
-    <button role="tab" class="tab" data-panel="music" aria-selected="false"><span data-icon="disc" data-size="18"></span>Music</button>
-    <button role="tab" class="tab" data-panel="photo" aria-selected="false"><span data-icon="camera" data-size="18"></span>Photo</button>
-    <button role="tab" class="tab" data-panel="games" aria-selected="false"><span data-icon="gamepad" data-size="18"></span>Games</button>
-    <button role="tab" class="tab" data-panel="style" aria-selected="false"><span data-icon="shirt" data-size="18"></span>Style</button>
-    <button role="tab" class="tab" data-panel="day" aria-selected="false"><span data-icon="calendar" data-size="18"></span>Day</button>
+    <button role="tab" class="tab" id="tab-chat" data-panel="chat" aria-selected="false" aria-controls="panel-chat"><span data-icon="chat" data-size="18"></span>Chat</button>
+    <button role="tab" class="tab" id="tab-feed" data-panel="feed" aria-selected="false" aria-controls="panel-feed"><span data-icon="fish" data-size="18"></span>Feed</button>
+    <button role="tab" class="tab" id="tab-tricks" data-panel="tricks" aria-selected="false" aria-controls="panel-tricks"><span data-icon="sparkle" data-size="18"></span>Tricks</button>
+    <button role="tab" class="tab" id="tab-music" data-panel="music" aria-selected="false" aria-controls="panel-music"><span data-icon="disc" data-size="18"></span>Music</button>
+    <button role="tab" class="tab" id="tab-photo" data-panel="photo" aria-selected="false" aria-controls="panel-photo"><span data-icon="camera" data-size="18"></span>Photo</button>
+    <button role="tab" class="tab" id="tab-games" data-panel="games" aria-selected="false" aria-controls="panel-games"><span data-icon="gamepad" data-size="18"></span>Games</button>
+    <button role="tab" class="tab" id="tab-style" data-panel="style" aria-selected="false" aria-controls="panel-style"><span data-icon="shirt" data-size="18"></span>Style</button>
+    <button role="tab" class="tab" id="tab-day" data-panel="day" aria-selected="false" aria-controls="panel-day"><span data-icon="calendar" data-size="18"></span>Day</button>
   </nav>
 
-  <section class="panel" id="panel-chat" role="tabpanel" hidden>
+  <section class="panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
     <div class="chat-log" id="chatLog" aria-live="polite"></div>
     <div class="quick-row" id="quickRow"></div>
     <form class="chat-form" id="chatForm">
@@ -151,7 +184,7 @@
       </footer>
   </section>
 
-  <section class="panel" id="panel-feed" role="tabpanel" hidden>
+  <section class="panel" id="panel-feed" role="tabpanel" aria-labelledby="tab-feed" hidden>
     <p class="hint">Free fish always. Fancier food costs coins — earn coins by playing, chatting and levelling up.</p>
     <div class="food-grid" id="foodGrid"></div>
     <div class="care-row">
@@ -161,7 +194,7 @@
     </div>
   </section>
 
-  <section class="panel" id="panel-tricks" role="tabpanel" hidden>
+  <section class="panel" id="panel-tricks" role="tabpanel" aria-labelledby="tab-tricks" hidden>
     <p class="hint">Tricks unlock as Padi levels up. Tap one to perform it.</p>
     <div class="trick-grid" id="trickGrid"></div>
     <h3>Faces</h3>
@@ -171,7 +204,7 @@
 
 
 
-  <section class="panel" id="panel-music" role="tabpanel" hidden>
+  <section class="panel" id="panel-music" role="tabpanel" aria-labelledby="tab-music" hidden>
     <div class="games-head">
       <div>
         <h2><span data-icon="disc" data-size="18"></span> Sing-along studio</h2>
@@ -227,7 +260,7 @@
     <p class="hint">Every note is made live on your phone: melody, chords, bass and drums, no audio files. Ask in chat too: sing the lullaby, dance the spin cycle, stop the music.</p>
   </section>
 
-  <section class="panel" id="panel-photo" role="tabpanel" hidden>
+  <section class="panel" id="panel-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
     <div class="games-head">
       <div>
         <h2><span data-icon="camera" data-size="18"></span> Photo studio</h2>
@@ -323,7 +356,7 @@
     <div class="gallery-row" id="galleryRow" aria-label="Photos from this session"></div>
     <p class="hint">Honest note: this is AR-ish, not magic AR. Padi is a 3D overlay you drag and scale yourself, so he will not track your face or stand on real surfaces by himself. Camera pictures never leave your phone unless you save or share them.</p>
   </section>
-  <section class="panel" id="panel-games" role="tabpanel" hidden>
+  <section class="panel" id="panel-games" role="tabpanel" aria-labelledby="tab-games" hidden>
     <div id="gamesHub">
       <div class="games-head">
         <div>
@@ -372,7 +405,7 @@
       <div class="game-result" id="gameResult" hidden role="status"></div>
     </div>
   </section>
-  <section class="panel" id="panel-style" role="tabpanel" hidden>
+  <section class="panel" id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
     <div class="shop-head">
       <div>
         <h2><span data-icon="bag" data-size="18"></span> Padi's shop</h2>
@@ -437,7 +470,7 @@
     <button class="btn-secondary" id="btnSaveNames"><span data-icon="check" data-size="18"></span> Save names</button>
   </section>
 
-  <section class="panel" id="panel-day" role="tabpanel" hidden>
+  <section class="panel" id="panel-day" role="tabpanel" aria-labelledby="tab-day" hidden>
     <div class="games-head">
       <div>
         <h2><span data-icon="calendar" data-size="18"></span> Routines and reminders</h2>
@@ -488,7 +521,8 @@
   </section>
 
 </div>
-<div class="toast" id="toast" role="status" hidden></div>
+<div class="net-pill" id="netPill" role="status" hidden><span data-icon="wifiOff" data-size="16"></span><span>You are offline — Padi still works</span></div>
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button class="toast-action" id="toastAction" type="button" hidden></button></div>
 <div class="alarm-card" id="alarmCard" role="alertdialog" aria-labelledby="alarmLabel" hidden>
   <div class="alarm-icon" id="alarmIcon"></div>
   <p class="alarm-kicker" id="alarmKicker">Reminder</p>
@@ -513,6 +547,7 @@
 <script src="photo.js"></script>
 <script src="routine.js"></script>
 <script src="perf.js"></script>
+<script src="polish.js"></script>
 <script src="pet3d.js"></script>
 <script src="app.js"></script>
 </body>

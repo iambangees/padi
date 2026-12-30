@@ -8,6 +8,7 @@ const Shop = require("./site/shop.js");
 const Music = require("./site/music.js");
 const Photo = require("./site/photo.js");
 const Routine = require("./site/routine.js");
+const Polish = require("./site/polish.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -1088,6 +1089,57 @@ ok("perf chat parse status + backup", Perf.parsePerfRequest("how fast are you").
 ok("perf chat leaves normal chat alone", Perf.parsePerfRequest("tell me a joke") === null &&
   Perf.parsePerfRequest("save me a seat") === null && Perf.parsePerfRequest("") === null);
 
+
+// ---- Day 11 polish audit ----
+ok("boot stages loading/slow/stuck/ready",
+  Polish.bootStage(0, false) === "loading" &&
+  Polish.bootStage(5999, false) === "loading" &&
+  Polish.bootStage(6000, false) === "slow" &&
+  Polish.bootStage(14000, false) === "stuck" &&
+  Polish.bootStage(99999, true) === "ready" &&
+  Polish.bootStage(-5, false) === "loading");
+ok("boot messages honest + named",
+  /Waking Bobo/.test(Polish.bootMessage("loading", "Bobo")) &&
+  /slow connection/.test(Polish.bootMessage("slow", "Bobo")) &&
+  /reload/.test(Polish.bootMessage("stuck", "Bobo")));
+ok("sheet drag follows close direction 1:1",
+  Polish.sheetDragOffset(0) === 0 && Polish.sheetDragOffset(80) === 80);
+ok("sheet drag rubber-bands the wrong way",
+  Polish.sheetDragOffset(-50) === -11 && Polish.sheetDragOffset(-500) === -28);
+ok("sheet closes past distance, snaps back short",
+  Polish.sheetDragDecision(120, 0, 400) === "close" &&
+  Polish.sheetDragDecision(40, 0, 400) === "snap" &&
+  Polish.sheetDragDecision(0, 0, 400) === "snap" &&
+  Polish.sheetDragDecision(-80, 0, 400) === "snap");
+ok("sheet flick closes, slow short pull does not",
+  Polish.sheetDragDecision(35, 0.8, 400) === "close" &&
+  Polish.sheetDragDecision(35, 0.1, 400) === "snap" &&
+  Polish.sheetDragDecision(10, 2, 400) === "snap");
+ok("sheet threshold scales down on short sheets",
+  Polish.sheetDragDecision(70, 0, 200) === "close" &&
+  Polish.sheetDragDecision(70, 0, 600) === "snap");
+ok("hint tour order + retirement",
+  Polish.HINTS.length === 4 && Polish.hintAt(0).id === "poke" &&
+  Polish.hintAt(3).id === "explore" && Polish.hintAt(4) === null);
+ok("hint advances only on the asked action",
+  Polish.advanceHint(0, "poke") === 1 && Polish.advanceHint(0, "talk") === 0 &&
+  Polish.advanceHint(4, "poke") === 4 && Polish.advanceHint("junk", "poke") === 1);
+ok("hint step normalises junk", Polish.normaliseHintStep(-3) === 0 &&
+  Polish.normaliseHintStep(99) === 4 && Polish.normaliseHintStep(undefined) === 0);
+ok("toast time grows with length, undo gets longer",
+  Polish.toastMs("Hi", false) >= 3000 &&
+  Polish.toastMs("x".repeat(120), false) > Polish.toastMs("Hi", false) &&
+  Polish.toastMs("Deleted", true) >= 6500);
+ok("scroll fades only where content hides",
+  Polish.scrollFades(0, 1000, 400).right === true &&
+  Polish.scrollFades(0, 1000, 400).left === false &&
+  Polish.scrollFades(600, 1000, 400).right === false &&
+  Polish.scrollFades(600, 1000, 400).left === true &&
+  Polish.scrollFades(300, 1000, 400).left === true &&
+  Polish.scrollFades(0, 380, 400).scrollable === false);
+ok("meter values clamp for screen readers",
+  Polish.meterValue(55.6) === 56 && Polish.meterValue(250) === 100 &&
+  Polish.meterValue(-4) === 0 && Polish.meterValue("lots") === 0);
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

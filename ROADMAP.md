@@ -176,3 +176,47 @@ polish pass before done.
   Honest limit: Auto judges by frame time, so a hot phone throttling
   mid-session steps down — that is the point; real-device feel is
   still his phone proof. Roadmap complete: Days 1–10 all shipped.
+
+## Phase 2 — Living companion (January 2027, owner locked 2026-12-29)
+Goal: fully interactive experience, personality/realism/UX/retention, daily return. Improve existing before adding more. Daily sprint continues ~16:55.
+
+- [x] **Day 11 — Existing-feature polish audit** (2026-12-30):
+  boot screen with a watchdog (friendly waking face, slow-connection
+  note at 6s, honest stuck state + reload at 14s, noscript message —
+  never a silent blank); every sheet gets a real drag handle (pull
+  down / right on desktop, flick closes, short pull snaps back,
+  rubber-band the wrong way, tap or keyboard closes); Undo toasts for
+  deleted reminders, photos and memories (forget-one and forget-all),
+  toasts sized to their message and touch-transparent except the Undo
+  button; offline pill + back-online toast; action-bar scroll-edge
+  fades; a 4-step first-tap hint tour that retires itself as each
+  thing is done and never shows to returning owners; 16px inputs (no
+  iOS focus zoom), empty chat send nudges instead of silently doing
+  nothing, meter/tab ARIA values wired for screen readers. Pure logic
+  in site/polish.js. Tests 389 unit + 161 browser (incl. no-emoji
+  scan). SW padi-v14.
+  Honest limit: boot watchdog can only offer reload if scripts fail;
+  real-device feel of sheet drag is still his phone proof.
+- [ ] Day 12 — Natural movement: gait/turn/idle variety, weight, gaze, breathing, ear/tail physics depth.
+- [ ] Day 13 — Spontaneous behaviour: mood/activity-driven unprompted actions, greetings by time/absence.
+- [ ] Day 14 — Personality core: traits (playful/shy/curious/bold) develop from interaction history, visible personality card.
+- [ ] Day 15 — Personality in chat/animation: trait-weighted replies, preferences, nicknames, inside jokes.
+- [ ] Day 16 — Long-term memory depth: episodic memories (events/dates), recall in context, memory management UI.
+- [ ] Day 17 — Contextual conversation: topic continuity, follow-ups, less robotic varied phrasing, honest rule-based limit.
+- [ ] Day 18 — Voice improvement: recognition flow, confidence/fallback, response timing, voice styles depth.
+- [ ] Day 19 — Day/night cycle: lighting, sleep/wake, routines tied to real time, manual override.
+- [ ] Day 20 — Customizable home I: furniture placement, drag/scale, save layouts.
+- [ ] Day 21 — Customizable home II: decorations shop/unlockables, themes, day/night home lighting.
+- [ ] Day 22 — Evolution/leveling: life stages with visual change, level rewards, evolution moments.
+- [ ] Day 23 — Achievements/rewards: badges, streak rewards, unlockable accessories tied to milestones.
+- [ ] Day 24 — More mini-games I: new game + daily challenge.
+- [ ] Day 25 — Interactive activities: drawing, storytelling, hide-and-seek in room.
+- [ ] Day 26 — Multilingual Hausa: UI/chat basics, phrases, honest coverage labels.
+- [ ] Day 27 — Multilingual Yoruba + Igbo: same depth, language picker, mixed-language replies.
+- [ ] Day 28 — PWA install/offline: install prompt, offline verify, update flow, icon/splash polish.
+- [ ] Day 29 — Mobile performance: weak-phone budget, battery, load time, adaptive quality tuning.
+- [ ] Day 30 — Interaction-history response: bond meter, relationship milestones, behaviour adapts to care style.
+- [ ] Day 31 — Onboarding/public-ready: first-minute experience, share cards, privacy/on-device explanation.
+- [ ] Day 32 — Retention loop: daily surprise, weekly recap, gentle return hooks (no nagging).
+- [ ] Day 33 — Hardening: save migration, corrupt recovery, cross-device backup proof.
+- [ ] Day 34 — Public launch polish: landing copy, screenshots, promo assets, final audit.

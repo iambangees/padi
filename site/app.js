@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf;
+  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf, Polish = window.PadiPolish;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -10,7 +10,7 @@
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander", quality: "auto",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null, routine: null,
-    chatPending: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
+    chatPending: null, hintStep: 0, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
   /* Day 10 save hardening: a corrupt main save falls back to the
@@ -41,6 +41,11 @@
   state.photo = Photo.normalisePhoto(state.photo);
   state.routine = Routine.normaliseRoutine(state.routine, new Date());
   state.room = state.shop.room;
+  /* Day 11: the first-tap hint tour is for new owners only — anyone
+     with an existing save already knows their way around. */
+  if (loadedSave && loadedSave.hintStep === undefined)
+    state.hintStep = Polish.HINTS.length;
+  state.hintStep = Polish.normaliseHintStep(state.hintStep);
 
   // decay over real elapsed time (cap at 48h so a holiday is not a tragedy)
   var hoursAway = Math.min((Date.now() - (state.lastSeen || Date.now())) / 3600000, 48);
@@ -181,11 +186,24 @@
     log.scrollTop = log.scrollHeight;
   }
   var toastTimer = null;
-  function toast(text) {
-    var el = $("toast");
-    el.textContent = text; el.hidden = false;
+  function toast(text, opts) {
+    var el = $("toast"), btn = $("toastAction");
+    $("toastText").textContent = text;
+    if (opts && opts.actionLabel && opts.onAction) {
+      btn.textContent = opts.actionLabel; btn.hidden = false;
+      btn.onclick = function () {
+        el.hidden = true; clearTimeout(toastTimer); opts.onAction();
+      };
+    } else { btn.hidden = true; btn.onclick = null; }
+    el.hidden = false;
+    el.classList.remove("toast-in"); void el.offsetWidth;
+    el.classList.add("toast-in");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 3400);
+    toastTimer = setTimeout(function () { el.hidden = true; },
+      Polish.toastMs(text, !!(opts && opts.actionLabel)));
+  }
+  function undoToast(text, restore) {
+    toast(text, { actionLabel: "Undo", onAction: restore });
   }
   function speak(text) {
     if (!state.tts || !state.sound || !("speechSynthesis" in window)) return;
@@ -207,11 +225,16 @@
     $("meterHunger").style.width = state.meters.hunger + "%";
     $("meterHappy").style.width = state.meters.happiness + "%";
     $("meterEnergy").style.width = state.meters.energy + "%";
+    $("meterHunger").setAttribute("aria-valuenow", Polish.meterValue(state.meters.hunger));
+    $("meterHappy").setAttribute("aria-valuenow", Polish.meterValue(state.meters.happiness));
+    $("meterEnergy").setAttribute("aria-valuenow", Polish.meterValue(state.meters.energy));
     $("coinCount").textContent = state.coins;
     if ($("shopCoins")) $("shopCoins").textContent = state.coins;
     $("levelCount").textContent = state.level;
     $("xpLabel").textContent = "Level " + state.level + " · " + state.xp + "/" + Brain.xpForLevel(state.level) + " XP";
     $("meterXp").style.width = Math.min(100, state.xp / Brain.xpForLevel(state.level) * 100) + "%";
+    $("meterXp").setAttribute("aria-valuenow",
+      Polish.meterValue(state.xp / Brain.xpForLevel(state.level) * 100));
     var mood = Brain.moodOf(state.meters);
     pet.setMood(mood);
     $("moodLabel").textContent = {
@@ -259,7 +282,19 @@
     if (careKind) careDone(careKind);
   }
 
+  /* ---------- Day 11 polish: first-tap hints ---------- */
+  function renderHint() {
+    var hint = Polish.hintAt(state.hintStep), el = $("stageHint");
+    if (!hint) { el.hidden = true; return; }
+    el.hidden = false; el.textContent = hint.text;
+  }
+  function hintDone(id) {
+    var next = Polish.advanceHint(state.hintStep, id);
+    if (next !== state.hintStep) { state.hintStep = next; renderHint(); save(); }
+  }
+
   function onPoke(part) {
+    hintDone("poke");
     if (part === "head") {
       doAction("pokeHead");
       say(state.pidgin ? "Hehe, my head dey sweet me." : "Hehe, head pats. My favourite.", false);
@@ -480,9 +515,14 @@
       del.setAttribute("aria-label", "Forget " + item.label + ": " + item.value);
       del.innerHTML = Icons.icon("x", 14);
       del.addEventListener("click", function () {
+        var before = JSON.parse(JSON.stringify(state.memory));
         state.memory = Brain.applyMemory(state.memory, { forget: item.key });
         renderMemoryCard(); save();
-        say(state.pidgin ? "Done, I don forget am." : "Done, forgotten.", false);
+        undoToast((state.pidgin ? "I don forget: " : "Forgotten: ") +
+          item.label + " — " + item.value, function () {
+            state.memory = before; renderMemoryCard(); save();
+            toast(state.pidgin ? "I don remember am again." : "Remembered again.");
+          });
       });
       el.appendChild(del);
       wrap.appendChild(el);
@@ -492,18 +532,30 @@
     handleChat(state.pidgin ? "Wetin you remember?" : "What do you remember?");
   });
   $("btnMemoryClear").addEventListener("click", function () {
+    var before = JSON.parse(JSON.stringify(state.memory));
+    var beforeName = state.userName;
     state.memory = Brain.applyMemory(state.memory, { forget: "all" });
     state.userName = ""; $("userNameInput").value = "";
     renderMemoryCard(); save();
-    say(state.pidgin ? "Done. I don forget everything. Fresh start, my person."
-                     : "Done. I have forgotten everything. Fresh start.", false);
     pet.play("wave");
+    undoToast(state.pidgin ? "I don forget everything. Fresh start, my person."
+                           : "Forgotten everything. Fresh start.", function () {
+      state.memory = before; state.userName = beforeName;
+      $("userNameInput").value = beforeName;
+      renderMemoryCard(); save();
+      toast(state.pidgin ? "Everything don come back." : "Everything is back.");
+    });
   });
   renderMemoryCard();
   $("chatForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var v = $("chatInput").value.trim();
-    if (!v) return;
+    if (!v) {
+      var inp = $("chatInput");
+      inp.classList.remove("nudge"); void inp.offsetWidth;
+      inp.classList.add("nudge"); inp.focus();
+      return;
+    }
     $("chatInput").value = "";
     handleChat(v);
   });
@@ -589,6 +641,7 @@
   $("btnReplay").addEventListener("click", function () { if (lastBuffer) playRepeat(); });
 
   $("btnTalk").addEventListener("click", function () {
+    hintDone("talk");
     $("voiceCard").hidden = false;
     syncSheetClass();
     if (recording) { stopRecording(); return; }
@@ -1477,6 +1530,10 @@
     ["chat", "feed", "tricks", "music", "photo", "games", "style", "day"].forEach(function (p) {
       $("panel-" + p).hidden = p !== name;
     });
+    if (name) {
+      hintDone("tabs");
+      if (name === "games" || name === "music") hintDone("explore");
+    }
     if (name === "photo" && currentPanel !== "photo") enterPhotoStudio();
     if (name !== "photo" && currentPanel === "photo") exitPhotoStudio();
     currentPanel = name;
@@ -1502,6 +1559,91 @@
     });
     $("voiceCard").prepend(b);
   })();
+  /* Day 11: every sheet gets a real drag handle — pull down (or right
+     on desktop side panels) to close, flick works, short pulls snap
+     back. Tapping the handle closes too, for discoverability. */
+  function addSheetDrag(el, closeFn) {
+    var handle = document.createElement("button");
+    handle.className = "sheet-handle"; handle.type = "button";
+    handle.setAttribute("aria-label", "Close panel. Drag down or tap.");
+    handle.innerHTML = "<i></i>";
+    el.prepend(handle);
+    var start = null;
+    function axis() {
+      return window.matchMedia("(min-width: 900px)").matches ? "x" : "y";
+    }
+    handle.addEventListener("pointerdown", function (e) {
+      start = { x: e.clientX, y: e.clientY, t: performance.now(),
+        last: 0, lastT: performance.now(), v: 0, moved: false };
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      el.classList.add("dragging");
+    });
+    handle.addEventListener("pointermove", function (e) {
+      if (!start) return;
+      var raw = axis() === "x" ? e.clientX - start.x : e.clientY - start.y;
+      var now = performance.now();
+      if (now > start.lastT)
+        start.v = (raw - start.last) / (now - start.lastT);
+      start.last = raw; start.lastT = now;
+      if (Math.abs(raw) > 4) start.moved = true;
+      var off = Polish.sheetDragOffset(raw);
+      el.style.transform = axis() === "x"
+        ? "translateX(" + off + "px)" : "translateY(" + off + "px)";
+    });
+    function release(e) {
+      if (!start) return;
+      var raw = axis() === "x" ? e.clientX - start.x : e.clientY - start.y;
+      var size = axis() === "x" ? el.offsetWidth : el.offsetHeight;
+      var decision = Polish.sheetDragDecision(raw, start.v, size);
+      var wasDrag = start.moved;
+      start = null;
+      el.classList.remove("dragging");
+      el.style.transform = "";
+      if (decision === "close" || !wasDrag) closeFn();
+    }
+    handle.addEventListener("pointerup", release);
+    handle.addEventListener("pointercancel", function () {
+      start = null; el.classList.remove("dragging"); el.style.transform = "";
+    });
+    /* keyboard: Enter/Space on the handle closes (click without drag) */
+    handle.addEventListener("click", function (e) {
+      if (e.detail === 0) closeFn();
+    });
+  }
+  ["chat", "feed", "tricks", "music", "photo", "games", "style", "day"].forEach(function (p) {
+    addSheetDrag($("panel-" + p), function () { switchPanel(null); });
+  });
+  addSheetDrag($("voiceCard"), function () {
+    $("voiceCard").hidden = true; syncSheetClass();
+  });
+
+  /* Day 11: scroll-edge fades so a cut-off action bar / tab dock
+     reads as "more this way", plus an honest offline pill. */
+  function wireScrollFades(el) {
+    if (!el) return;
+    function update() {
+      var f = Polish.scrollFades(el.scrollLeft, el.scrollWidth, el.clientWidth);
+      el.classList.toggle("fade-left", f.left);
+      el.classList.toggle("fade-right", f.right);
+    }
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    setTimeout(update, 60); setTimeout(update, 600);
+  }
+  wireScrollFades(document.querySelector(".action-bar"));
+  wireScrollFades(document.querySelector(".tabs"));
+  function renderNet() { $("netPill").hidden = navigator.onLine !== false; }
+  window.addEventListener("offline", function () {
+    renderNet();
+    toast(state.pidgin ? "Network don go, but I still dey here with you."
+                       : "You are offline. Padi still works fully on this device.");
+  });
+  window.addEventListener("online", function () {
+    renderNet(); toast(state.pidgin ? "Network don come back!" : "Back online.");
+  });
+  renderNet();
+  renderHint();
+
   function hudPill(icon, text, hot) {
     return '<span class="pill' + (hot ? " hot" : "") + '">' + Icons.icon(icon, 15) +
       "<span></span></span>";
@@ -3297,10 +3439,15 @@
   $("btnPhotoShare").addEventListener("click", shareShot);
   $("btnPhotoDelete").addEventListener("click", function () {
     if (selectedShot < 0) return;
+    var removedAt = selectedShot, removed = gallery[removedAt];
     gallery.splice(selectedShot, 1);
     selectedShot = gallery.length ? 0 : -1;
-    SFX.pop(); toast("Photo deleted from this session.");
-    renderGallery();
+    SFX.pop(); renderGallery();
+    undoToast("Photo deleted from this session.", function () {
+      gallery.splice(Math.min(removedAt, gallery.length), 0, removed);
+      selectedShot = Math.min(removedAt, gallery.length - 1);
+      renderGallery(); toast("Photo is back.");
+    });
   });
 
   /* ---------- routines + reminders (Day 9) ----------
@@ -3460,9 +3607,16 @@
         toast(rem.label + " snoozed 10 minutes.");
       });
       row.querySelector('[data-tool="delete"]').addEventListener("click", function () {
+        var idx = state.routine.reminders.findIndex(function (r) { return r.id === rem.id; });
+        var removed = state.routine.reminders[idx];
         state.routine = Routine.removeReminder(state.routine, rem.id).state;
         SFX.pop(); renderDay(); save();
-        toast("Reminder deleted: " + rem.label);
+        undoToast("Reminder deleted: " + rem.label, function () {
+          if (removed && !state.routine.reminders.some(function (r) { return r.id === removed.id; }))
+            state.routine.reminders.splice(Math.min(Math.max(idx, 0),
+              state.routine.reminders.length), 0, removed);
+          renderDay(); save(); toast("Reminder is back: " + rem.label);
+        });
       });
       list.appendChild(row);
     });
@@ -3887,6 +4041,16 @@
     }
   };
 
+  window.__padi.polish = { api: Polish, toast: toast, hintDone: hintDone,
+    snapshot: function () {
+      return { hintStep: state.hintStep,
+        hint: Polish.hintAt(state.hintStep),
+        bootGone: !document.getElementById("bootScreen") ||
+          document.getElementById("bootScreen").classList.contains("done"),
+        offline: navigator.onLine === false };
+    } };
+  /* Day 11: first frame is up — retire the boot screen. */
+  if (window.__padiBootReady) window.__padiBootReady();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(function () {});
   }

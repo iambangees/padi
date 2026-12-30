@@ -923,17 +923,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     window.__padi.state.photo.backdrop === "sunset" &&
     !document.getElementById("vfBackdrop").hidden &&
     window.__padi.pet.currentAction() === "wave"));
-  await page.evaluate(() => document.getElementById("panel-photo").scrollIntoView());
+  await page.evaluate(() => { document.getElementById("panel-photo").scrollTop = 0; });
   await sleep(300);
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-photo.png") });
-  // drag Padi sideways, then centre him
+  // drag Padi sideways, then centre him (grab the visible part of the
+  // viewfinder — the sheet clips its lower half until scrolled)
   const vfBox = await page.evaluate(() => {
     const r = document.getElementById("viewfinder").getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height };
+    const p = document.getElementById("panel-photo").getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height,
+      grabY: Math.min(r.y + r.height / 2, p.bottom - 50) };
   });
-  await page.mouse.move(vfBox.x + vfBox.w / 2, vfBox.y + vfBox.h / 2);
+  await page.mouse.move(vfBox.x + vfBox.w / 2, vfBox.grabY);
   await page.mouse.down();
-  await page.mouse.move(vfBox.x + vfBox.w / 2 + 70, vfBox.y + vfBox.h / 2 - 40, { steps: 8 });
+  await page.mouse.move(vfBox.x + vfBox.w / 2 + 70, vfBox.grabY - 40, { steps: 8 });
   await page.mouse.up();
   await sleep(200);
   ok("drag moves placement", await page.evaluate(() => {
@@ -1333,6 +1336,98 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     localStorage.setItem("padi-v1", JSON.stringify(s));
     localStorage.setItem("padi-v1-backup", JSON.stringify(s));
   });
+
+  // ---- Day 11 polish audit ----
+  ok("boot screen retired after load", await page.evaluate(() =>
+    window.__padi.polish.snapshot().bootGone &&
+    !document.getElementById("bootScreen")));
+  ok("every sheet has a drag handle", await page.evaluate(() =>
+    document.querySelectorAll(".sheet-handle").length === 9));
+  ok("meter aria values live", await page.evaluate(() => {
+    const v = document.getElementById("meterHunger").getAttribute("aria-valuenow");
+    return v !== null && +v >= 0 && +v <= 100 &&
+      document.getElementById("tab-chat").getAttribute("aria-controls") === "panel-chat";
+  }));
+  ok("action bar shows scroll fade", await page.evaluate(() => {
+    const bar = document.querySelector(".action-bar");
+    bar.scrollLeft = 0; bar.dispatchEvent(new Event("scroll"));
+    return bar.classList.contains("fade-right");
+  }));
+  // drag the chat sheet handle down past the threshold: it closes
+  await page.click('[data-panel="chat"]'); await sleep(350);
+  await page.evaluate(() => {
+    const h = document.querySelector("#panel-chat .sheet-handle");
+    const r = h.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 6;
+    const opts = dy => ({ pointerId: 7, clientX: x, clientY: y + dy, bubbles: true });
+    h.dispatchEvent(new PointerEvent("pointerdown", opts(0)));
+    h.dispatchEvent(new PointerEvent("pointermove", opts(60)));
+    h.dispatchEvent(new PointerEvent("pointermove", opts(150)));
+    h.dispatchEvent(new PointerEvent("pointerup", opts(150)));
+  });
+  await sleep(350);
+  ok("sheet drag-down closes panel", await page.evaluate(() =>
+    document.getElementById("panel-chat").hidden));
+  // short pull snaps back, panel stays open
+  await page.click('[data-panel="chat"]'); await sleep(350);
+  await page.evaluate(async () => {
+    const h = document.querySelector("#panel-chat .sheet-handle");
+    const r = h.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 6;
+    const opts = dy => ({ pointerId: 8, clientX: x, clientY: y + dy, bubbles: true });
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    h.dispatchEvent(new PointerEvent("pointerdown", opts(0)));
+    await wait(160);
+    h.dispatchEvent(new PointerEvent("pointermove", opts(30)));
+    await wait(160);
+    h.dispatchEvent(new PointerEvent("pointerup", opts(30)));
+  });
+  await sleep(350);
+  ok("sheet short pull snaps back open", await page.evaluate(() =>
+    !document.getElementById("panel-chat").hidden &&
+    document.getElementById("panel-chat").style.transform === ""));
+  await page.click('[data-panel="chat"]'); await sleep(300);
+  // reminder delete offers Undo and Undo really restores
+  await page.evaluate(() => window.__padi.handleChat("remind me to polish test in 45 minutes", true));
+  await page.click('[data-panel="day"]'); await sleep(400);
+  const remBefore = await page.evaluate(() =>
+    window.__padi.state.routine.reminders.filter(r => /polish test/i.test(r.label)).length);
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".reminder-row")]
+      .find(r => /polish test/i.test(r.textContent));
+    row.querySelector('[data-tool="delete"]').click();
+  });
+  await sleep(300);
+  ok("reminder delete shows Undo toast", await page.evaluate(() =>
+    !document.getElementById("toast").hidden &&
+    !document.getElementById("toastAction").hidden &&
+    document.getElementById("toastAction").textContent === "Undo" &&
+    window.__padi.state.routine.reminders.filter(r => /polish test/i.test(r.label)).length === 0));
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-polish.png") });
+  await page.click("#toastAction"); await sleep(300);
+  ok("Undo restores the reminder", await page.evaluate((before) =>
+    window.__padi.state.routine.reminders.filter(r => /polish test/i.test(r.label)).length === before,
+    remBefore));
+  // offline pill appears and clears honestly
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { get: () => false, configurable: true });
+    window.dispatchEvent(new Event("offline"));
+  });
+  await sleep(250);
+  ok("offline pill shows", await page.evaluate(() =>
+    !document.getElementById("netPill").hidden));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { get: () => true, configurable: true });
+    window.dispatchEvent(new Event("online"));
+  });
+  await sleep(250);
+  ok("offline pill clears back online", await page.evaluate(() =>
+    document.getElementById("netPill").hidden));
+  ok("hint tour state sane", await page.evaluate(() => {
+    const snap = window.__padi.polish.snapshot();
+    return snap.hintStep >= 0 && snap.hintStep <= 4 &&
+      (snap.hintStep === 4) === document.getElementById("stageHint").hidden;
+  }));
+  await page.evaluate(() => document.querySelector('[data-panel="day"]').click());
+  await sleep(300);
 
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
