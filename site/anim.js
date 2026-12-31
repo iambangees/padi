@@ -138,12 +138,205 @@
   };
   function movementPreset(name) { return MOVEMENT[name] || MOVEMENT.wander; }
 
+  /* ---- Day 12 natural movement ----
+     Movement *feel* is separate from movement *mode* (wander/stay/
+     zoomies): it shapes how every step, breath and idle shift looks.
+     Calm = long slow strides, deep slow breath, small sway.
+     Bouncy = short quick strides, springier ears/tail, bigger bob. */
+  var FEELS = {
+    calm:    { id: "calm", label: "Calm", icon: "leaf",
+      blurb: "Long, slow strides and deep, quiet breathing",
+      stride: 1.22, bob: 0.62, armSwing: 0.72, earFlop: 0.65,
+      tailWag: 0.65, breathRate: 0.72, breathDepth: 1.25,
+      idleSway: 0.6, turnLean: 0.7, accel: 0.75 },
+    natural: { id: "natural", label: "Natural", icon: "paw",
+      blurb: "Balanced steps, breathing and weight shifts",
+      stride: 1, bob: 1, armSwing: 1, earFlop: 1,
+      tailWag: 1, breathRate: 1, breathDepth: 1,
+      idleSway: 1, turnLean: 1, accel: 1 },
+    bouncy:  { id: "bouncy", label: "Bouncy", icon: "jump",
+      blurb: "Short, springy steps with lively ears and tail",
+      stride: 0.78, bob: 1.45, armSwing: 1.25, earFlop: 1.4,
+      tailWag: 1.35, breathRate: 1.22, breathDepth: 0.82,
+      idleSway: 1.35, turnLean: 1.25, accel: 1.3 }
+  };
+  var FEEL_ORDER = ["calm", "natural", "bouncy"];
+  function feelById(name) { return FEELS[name] || FEELS.natural; }
+  function normaliseFeel(name) { return feelById(name).id; }
+
+  /* One breath, phase 0..1 -> -1 (empty) .. 1 (full). Inhale takes
+     38% of the cycle, exhale 47%, then a soft resting pause — the
+     asymmetry is what stops breathing looking like a metronome. */
+  function breathCycle(phase) {
+    var p = ((phase % 1) + 1) % 1;
+    if (p < 0.38) return -1 + 2 * smoothstep(p / 0.38);
+    if (p < 0.85) return 1 - 2 * smoothstep((p - 0.38) / 0.47);
+    return -1;
+  }
+  /* Breath pose channels from a phase. depth scales with feel and
+     exertion (0 resting .. 1 panting after zoomies). */
+  function breathPose(phase, feelName, exertion) {
+    var feel = feelById(feelName);
+    var ex = clamp(exertion || 0, 0, 1);
+    var amount = breathCycle(phase);
+    var depth = feel.breathDepth * (0.75 + ex * 0.9);
+    return {
+      amount: amount,
+      chest: amount * 0.028 * depth,      /* torso x/z expansion */
+      belly: amount * 0.045 * depth,      /* belly leads the chest */
+      rise: amount * 0.022 * depth,       /* whole body lifts a touch */
+      shoulder: amount * 0.035 * depth,   /* shoulders ride the breath */
+      head: amount * 0.018 * depth,       /* head nods with it */
+      rate: feel.breathRate * (0.32 + ex * 0.55) /* cycles per second */
+    };
+  }
+
+  /* Stride length grows with speed (and feel), so the gait phase rate
+     derived from it keeps feet planted instead of skating: fast walks
+     take longer steps, not just faster tiny ones. */
+  function strideLength(speed, feelName) {
+    var feel = feelById(feelName);
+    return clamp((0.42 + Math.sqrt(Math.max(0, speed)) * 0.42) * feel.stride,
+      0.3, 1.25);
+  }
+  function strideRate(speed, feelName) {
+    if (!(speed > 0.01)) return 0;
+    return Math.PI * 2 * speed / (2 * strideLength(speed, feelName));
+  }
+
+  /* Full gait pose: legs/arms in opposition with foot lift on the
+     swing leg, hips rolling and shifting over the stance foot,
+     shoulders counter-rotating against hips, head counter-rolling to
+     stay level, tail counter-swinging. amplitude fades with speed. */
+  function gaitPose(phase, speed, feelName) {
+    var feel = feelById(feelName);
+    var amp = clamp((speed || 0) / 0.92, 0, 1.35);
+    var s = Math.sin(phase), c = Math.cos(phase);
+    var liftL = Math.max(0, Math.sin(phase - 0.6));
+    var liftR = Math.max(0, Math.sin(phase + Math.PI - 0.6));
+    return {
+      legL: s * 0.82 * amp, legR: -s * 0.82 * amp,
+      footLiftL: liftL * liftL * 0.16 * amp,
+      footLiftR: liftR * liftR * 0.16 * amp,
+      legSplayL: 0.05 * amp + Math.max(0, c) * 0.05 * amp,
+      legSplayR: 0.05 * amp + Math.max(0, -c) * 0.05 * amp,
+      armL: -s * 0.62 * amp * feel.armSwing,
+      armR: s * 0.62 * amp * feel.armSwing,
+      armSplay: Math.abs(c) * 0.09 * amp * feel.armSwing,
+      bob: (Math.abs(c) - 0.35) * 0.11 * amp * feel.bob,
+      hipShift: s * 0.075 * amp,
+      hipRoll: s * 0.075 * amp,
+      shoulderYaw: -s * 0.14 * amp,
+      shoulderRoll: -s * 0.045 * amp,
+      headRoll: -s * 0.05 * amp,
+      headBob: Math.abs(c) * 0.04 * amp * feel.bob,
+      lean: (0.05 + clamp(speed || 0, 0, 2.4) * 0.045) * amp,
+      tailCounter: -s * 0.34 * amp,
+      earBounce: Math.abs(c) * 0.15 * amp * feel.earFlop,
+      earPhase: s * 0.05 * amp * feel.earFlop
+    };
+  }
+
+  /* Turning with weight: lean into the turn, crouch a little while
+     pivoting, head looks where he is going before the body follows,
+     tail and ears lag behind. turnRate rad/s, signed. */
+  function turnPose(turnRate, speed, feelName) {
+    var feel = feelById(feelName);
+    var tr = clamp(turnRate || 0, -3.5, 3.5);
+    var pivot = clamp(Math.abs(tr) / 2.2, 0, 1) *
+      (1 - clamp((speed || 0) / 2.4, 0, 0.55));
+    return {
+      lean: -tr * 0.055 * feel.turnLean,
+      crouch: pivot * 0.055,
+      headLead: clamp(tr * 0.16, -0.42, 0.42),
+      tailLag: clamp(-tr * 0.2, -0.55, 0.55),
+      earLag: clamp(-tr * 0.06, -0.2, 0.2) * feel.earFlop,
+      shuffle: pivot
+    };
+  }
+
+  /* Acceleration weight: speeding up pitches him forward and dips
+     him, stopping rocks him back — mass you can see. */
+  function accelPose(speedDelta, feelName) {
+    var feel = feelById(feelName);
+    var a = clamp(speedDelta || 0, -3, 3);
+    return {
+      pitch: a * 0.028 * feel.accel,
+      dip: -Math.abs(a) * 0.012 * feel.accel,
+      earDrive: clamp(-a * 0.05, -0.18, 0.18) * feel.earFlop
+    };
+  }
+
+  /* Idle life: slow weight shifts from foot to foot (two incommensurate
+     periods so it never loops obviously), shoulders and head countering,
+     arms swaying asymmetrically. t in seconds. */
+  function idlePose(t, feelName) {
+    var feel = feelById(feelName);
+    var shift = Math.sin(t * 0.42) * 0.62 + Math.sin(t * 0.173 + 1.7) * 0.38;
+    var sway = Math.sin(t * 0.9 + 0.6) * 0.5 + Math.sin(t * 0.31) * 0.5;
+    return {
+      weightShift: shift * feel.idleSway,
+      hipX: shift * 0.085 * feel.idleSway,
+      roll: shift * 0.038 * feel.idleSway,
+      headTilt: -shift * 0.045 * feel.idleSway,
+      headDrift: sway * 0.03 * feel.idleSway,
+      armSwayL: Math.sin(t * 1.05) * 0.045 * feel.idleSway,
+      armSwayR: Math.sin(t * 1.05 + 2.4) * 0.045 * feel.idleSway,
+      shoulderY: sway * 0.012 * feel.idleSway
+    };
+  }
+
+  /* Gaze: eyes saccade to a new target fast, head follows slower —
+     the two-stage look is most of what makes a character feel alive.
+     state {eyeX, eyeY, headX, headY} mutated toward target {x, y}. */
+  function gazeStep(state, target, dt) {
+    state.eyeX = damp(state.eyeX, target.x, 16, dt);
+    state.eyeY = damp(state.eyeY, target.y, 16, dt);
+    state.headX = damp(state.headX, target.x, 4.2, dt);
+    state.headY = damp(state.headY, target.y, 4.2, dt);
+    return state;
+  }
+
+  /* Next blink delay: expression blinkRate scales it; occasionally a
+     quick double-blink follows (reported so the caller can queue it). */
+  function blinkPlan(rng, blinkRate) {
+    var rand = rng || Math.random;
+    var rate = Math.max(0.25, blinkRate || 1);
+    return {
+      delay: (1.7 + rand() * 3.1) / rate,
+      double: rand() < 0.16
+    };
+  }
+
+  /* Chat control of movement feel ("move calmly", "bounce more",
+     "natural movement", "how are you moving"). */
+  function parseMotionRequest(text) {
+    if (typeof text !== "string") return null;
+    var t = " " + text.toLowerCase().replace(/[^a-z0-9 ]+/g, " ")
+      .replace(/\s+/g, " ").trim() + " ";
+    if (/\b(move calmly|calm movement|gentle steps|walk calmly|slow and calm|calm steps)\b/.test(t))
+      return { type: "feel", feel: "calm" };
+    if (/\b(bouncy movement|bounce more|move bouncy|springy steps|bouncier|bounce around)\b/.test(t))
+      return { type: "feel", feel: "bouncy" };
+    if (/\b(natural movement|move naturally|normal movement|balanced steps)\b/.test(t))
+      return { type: "feel", feel: "natural" };
+    if (/\b(how are you moving|movement feel|movement style|how do you move)\b/.test(t))
+      return { type: "status" };
+    return null;
+  }
+
   return {
     clamp: clamp, lerp: lerp, damp: damp, smoothstep: smoothstep,
     envelope: envelope, springStep: springStep, squashXZ: squashXZ,
     stretchFromVelocity: stretchFromVelocity, landingImpulse: landingImpulse,
     walkPose: walkPose, BOUNDS: BOUNDS, clampToRoom: clampToRoom,
     pickTarget: pickTarget, headingFor: headingFor, angleDelta: angleDelta,
-    MOVEMENT: MOVEMENT, movementPreset: movementPreset
+    MOVEMENT: MOVEMENT, movementPreset: movementPreset,
+    FEELS: FEELS, FEEL_ORDER: FEEL_ORDER, feelById: feelById,
+    normaliseFeel: normaliseFeel, breathCycle: breathCycle,
+    breathPose: breathPose, strideLength: strideLength,
+    strideRate: strideRate, gaitPose: gaitPose, turnPose: turnPose,
+    accelPose: accelPose, idlePose: idlePose, gazeStep: gazeStep,
+    blinkPlan: blinkPlan, parseMotionRequest: parseMotionRequest
   };
 });

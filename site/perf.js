@@ -192,6 +192,8 @@
       movement: ["wander", "stay", "zoomies"].indexOf(raw.movement) >= 0
         ? raw.movement : "wander",
       quality: modeById(raw.quality).id,
+      motionFeel: ["calm", "natural", "bouncy"].indexOf(raw.motionFeel) >= 0
+        ? raw.motionFeel : "natural",
       meters: {
         hunger: cleanMeter(meters.hunger, 72),
         happiness: cleanMeter(meters.happiness, 78),

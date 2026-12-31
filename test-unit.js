@@ -1141,5 +1141,68 @@ ok("meter values clamp for screen readers",
   Polish.meterValue(55.6) === 56 && Polish.meterValue(250) === 100 &&
   Polish.meterValue(-4) === 0 && Polish.meterValue("lots") === 0);
 
+// natural movement (Day 12)
+ok("3 movement feels ordered calm<natural<bouncy bounce",
+  Anim.FEEL_ORDER.length===3 &&
+  Anim.feelById("calm").bob<Anim.feelById("natural").bob &&
+  Anim.feelById("bouncy").bob>Anim.feelById("natural").bob &&
+  Anim.normaliseFeel("junk")==="natural");
+ok("breath cycle asymmetric inhale/exhale/rest",
+  Anim.breathCycle(0)===-1 && Anim.breathCycle(0.38)===1 &&
+  Anim.breathCycle(0.85)===-1 && Anim.breathCycle(0.95)===-1 &&
+  Anim.breathCycle(0.19)>-0.2 && Anim.breathCycle(0.19)<0.2);
+ok("breath deepens + quickens with exertion, calm slower",
+  Anim.breathPose(0.38,"natural",1).belly>Anim.breathPose(0.38,"natural",0).belly &&
+  Anim.breathPose(0.38,"natural",1).rate>Anim.breathPose(0.38,"natural",0).rate &&
+  Anim.breathPose(0.38,"calm",0).rate<Anim.breathPose(0.38,"bouncy",0).rate &&
+  Anim.breathPose(0.38,"calm",0).belly>Anim.breathPose(0.38,"bouncy",0).belly);
+ok("stride length grows with speed, calm longer than bouncy",
+  Anim.strideLength(2.35,"natural")>Anim.strideLength(0.5,"natural") &&
+  Anim.strideLength(0.92,"calm")>Anim.strideLength(0.92,"bouncy") &&
+  Anim.strideRate(0,"natural")===0);
+ok("gait counter-rotation: hips vs shoulders/head/tail",
+  (()=>{const g=Anim.gaitPose(Math.PI/2,0.92,"natural");
+    return g.hipRoll>0&&g.shoulderYaw<0&&g.headRoll<0&&g.tailCounter<0&&
+      g.legL>0.6&&g.armL<0;})());
+ok("gait foot lift only on swing leg, zero speed still",
+  Anim.gaitPose(2.2,0.92,"natural").footLiftL>0.05 &&
+  Anim.gaitPose(2.2,0,"natural").footLiftL===0 &&
+  Anim.gaitPose(2.2,0,"natural").bob===0);
+ok("bouncy gait bobs + swings more than calm",
+  Math.abs(Anim.gaitPose(0,0.92,"bouncy").bob)>
+    Math.abs(Anim.gaitPose(0,0.92,"calm").bob) &&
+  Math.abs(Anim.gaitPose(Math.PI/2,0.92,"bouncy").armL)>
+    Math.abs(Anim.gaitPose(Math.PI/2,0.92,"calm").armL));
+ok("turn pose leans in, head leads, tail lags opposite",
+  (()=>{const t=Anim.turnPose(2,0.5,"natural");
+    return t.lean<0&&t.headLead>0.2&&t.tailLag<0&&t.crouch>0&&
+      Anim.turnPose(0,0,"natural").crouch===0;})());
+ok("accel pose pitches forward speeding up, back stopping",
+  Anim.accelPose(2,"natural").pitch>0 && Anim.accelPose(-2,"natural").pitch<0 &&
+  Anim.accelPose(2,"natural").dip<0 && Anim.accelPose(0,"natural").pitch===0);
+ok("idle weight shift moves both ways, calm smaller",
+  (()=>{let lo=9,hi=-9;for(let t=0;t<40;t+=0.25){
+      const w=Anim.idlePose(t,"natural").weightShift;lo=Math.min(lo,w);hi=Math.max(hi,w);}
+    return lo<-0.5&&hi>0.5&&
+      Math.abs(Anim.idlePose(3,"calm").hipX)<Math.abs(Anim.idlePose(3,"bouncy").hipX);})());
+ok("gaze eyes saccade ahead of head",
+  (()=>{const g={eyeX:0,eyeY:0,headX:0,headY:0};
+    Anim.gazeStep(g,{x:1,y:0.5},1/60);
+    return g.eyeX>g.headX*3&&g.headX>0&&g.eyeY>g.headY;})());
+ok("blink plan delay scales with rate, double sometimes",
+  Anim.blinkPlan(()=>0.5,2).delay<Anim.blinkPlan(()=>0.5,0.5).delay &&
+  Anim.blinkPlan(()=>0.01,1).double===true &&
+  Anim.blinkPlan(()=>0.99,1).double===false);
+ok("motion chat requests parse feels + status, junk null",
+  Anim.parseMotionRequest("move calmly").feel==="calm" &&
+  Anim.parseMotionRequest("bounce more please").feel==="bouncy" &&
+  Anim.parseMotionRequest("natural movement").feel==="natural" &&
+  Anim.parseMotionRequest("how are you moving").type==="status" &&
+  Anim.parseMotionRequest("tell me a joke")===null);
+ok("motion feel survives save sanitise, junk defaults",
+  Perf.sanitiseCore({motionFeel:"bouncy"}).motionFeel==="bouncy" &&
+  Perf.sanitiseCore({motionFeel:"wild"}).motionFeel==="natural");
+
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

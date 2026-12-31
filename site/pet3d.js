@@ -173,6 +173,16 @@
     this.bellySpring = { x: 0, v: 0 };
     this.headLag = { x: 0, v: 0 };
     this.lookSmooth = { x: 0, y: 0 };
+    /* Day 12 natural movement: feel preset, breath phase/exertion,
+       two-stage gaze (eyes saccade, head follows), ear twitches,
+       tail-tip lag, footfall tracking. */
+    this.feel = "natural";
+    this.breathPhase = 0.2; this.exertion = 0; this.breathAmount = 0;
+    this.gaze = { eyeX: 0, eyeY: 0, headX: 0, headY: 0 };
+    this.earTwitchAt = [3 + Math.random() * 5, 5 + Math.random() * 6];
+    this.tailTipSpring = { x: 0, v: 0 };
+    this.wagPhase = 0; this.weightShift = 0;
+    this._prevGaitSin = 0; this._blinkDoubleAt = -1; this._turnAnticipation = 0;
     this.glance = { x: 0, y: 0 }; this.glanceTimer = 2.5; this.lastPointerAt = -99;
     this.eyeScaleSmooth = 1;
     this.prevRootY = 0; this.velY = 0; this.wasAirborne = false;
@@ -477,7 +487,7 @@
     var tail = mesh(new T.TubeGeometry(curve, 20, 0.17, 10), this.mats.fur);
     tailGroup.add(tail);
     var tailTip = sphere(0.21, this.mats.belly, 1.05, 1.5, -0.3);
-    tailGroup.add(tailTip);
+    tailGroup.add(tailTip); this.tailTip = tailTip;
     body.add(tailGroup); this.tail = tailGroup;
 
     // head
@@ -1164,8 +1174,41 @@
   };
   PadiPet.prototype.walkTo = function (x, z) {
     var c = Anim.clampToRoom(x, z);
+    /* anticipation: a big turn starts with a crouch + ear flick,
+       like he gathers himself before setting off */
+    var want = Anim.headingFor(c.x - this.pos.x, c.z - this.pos.z);
+    if (Math.abs(Anim.angleDelta(this.heading, want)) > 0.45 &&
+        !this.reducedMotion) {
+      this._turnAnticipation = 0.32;
+      this.squash.v -= 0.9;
+      this.earSprings[0].v += 1.8; this.earSprings[1].v += 1.8;
+    }
     this.target = c; this.commandedWalk = true; this.pauseTimer = 0;
     return c;
+  };
+  /* Day 12: movement feel (calm / natural / bouncy). Switching gives
+     a little ear-flick + settle so the change is visible at once. */
+  PadiPet.prototype.setFeel = function (feel) {
+    this.feel = Anim.normaliseFeel(feel);
+    this.earSprings[0].v += 1.6; this.earSprings[1].v += 1.6;
+    this.squash.v -= 0.7;
+    return this.feel;
+  };
+  PadiPet.prototype.twitchEar = function (side) {
+    var i = side === 1 ? 1 : 0;
+    this.earSprings[i].v += 4.2;
+    return i;
+  };
+  PadiPet.prototype.motionState = function () {
+    return {
+      feel: this.feel, breath: this.breathAmount,
+      breathPhase: this.breathPhase, exertion: this.exertion,
+      weightShift: this.weightShift, walkSpeed: this.walkSpeed,
+      heading: this.heading, turnRate: this.turnRate || 0,
+      gazeEye: { x: this.gaze.eyeX, y: this.gaze.eyeY },
+      gazeHead: { x: this.gaze.headX, y: this.gaze.headY },
+      earFlop: this.earFlop(), tailTipLag: this.tailTipSpring.x
+    };
   };
   PadiPet.prototype.isWalking = function () { return this.walkSpeed > 0.12; };
   PadiPet.prototype.position = function () { return { x: this.pos.x, z: this.pos.z }; };
@@ -1305,15 +1348,20 @@
   PadiPet.prototype._resetPose = function () {
     this.root.position.set(this.pos.x, 0, this.pos.z);
     this.root.rotation.set(0, this.heading, 0);
-    this.body.position.y = 0;
+    this.body.position.set(0, 0, 0);
     this.body.rotation.set(0, 0, 0);
     this.body.scale.set(1, 1, 1);
     this.head.rotation.set(0, 0, 0);
-    this.head.position.y = 2.85;
+    this.head.position.set(0, 2.85, 0);
     this.arms[0].rotation.set(0, 0, -0.35);
     this.arms[1].rotation.set(0, 0, 0.35);
+    this.arms[0].position.set(-0.88, 1.72, 0.05);
+    this.arms[1].position.set(0.88, 1.72, 0.05);
     this.legs[0].rotation.set(0, 0, 0);
     this.legs[1].rotation.set(0, 0, 0);
+    this.legs[0].position.set(-0.48, 0.55, 0.1);
+    this.legs[1].position.set(0.48, 0.55, 0.1);
+    if (this.tailTip) this.tailTip.position.set(1.05, 1.5, -0.3);
     this.ears[0].rotation.z = 0.28;
     this.ears[1].rotation.z = -0.28;
     this.brows[0].rotation.z = 0.12;
@@ -1329,12 +1377,15 @@
     var o = { rootP: this.root.position.clone(), rootR: this.root.rotation.clone(),
       bodyP: this.body.position.clone(), bodyR: this.body.rotation.clone(),
       bodyS: this.body.scale.clone(), headR: this.head.rotation.clone(),
-      headY: this.head.position.y, tailR: this.tail.rotation.clone(),
-      arms: [], legs: [], ears: [], brows: [] };
+      headY: this.head.position.y, headX: this.head.position.x,
+      tailR: this.tail.rotation.clone(),
+      arms: [], legs: [], armP: [], legP: [], ears: [], brows: [] };
     var i;
     for (i = 0; i < 2; i++) {
       o.arms.push(this.arms[i].rotation.clone());
       o.legs.push(this.legs[i].rotation.clone());
+      o.armP.push(this.arms[i].position.clone());
+      o.legP.push(this.legs[i].position.clone());
       o.ears.push(this.ears[i].rotation.z);
       o.brows.push(this.brows[i].rotation.z);
     }
@@ -1356,6 +1407,7 @@
     this.head.rotation.set(L(from.headR.x, this.head.rotation.x, w),
       L(from.headR.y, this.head.rotation.y, w), L(from.headR.z, this.head.rotation.z, w));
     this.head.position.y = L(from.headY, this.head.position.y, w);
+    this.head.position.x = L(from.headX || 0, this.head.position.x, w);
     this.tail.rotation.set(L(from.tailR.x, this.tail.rotation.x, w),
       L(from.tailR.y, this.tail.rotation.y, w), L(from.tailR.z, this.tail.rotation.z, w));
     for (i = 0; i < 2; i++) {
@@ -1363,6 +1415,14 @@
         L(from.arms[i].y, this.arms[i].y, w), L(from.arms[i].z, this.arms[i].z, w));
       this.legs[i].rotation.set(L(from.legs[i].x, this.legs[i].x, w),
         L(from.legs[i].y, this.legs[i].y, w), L(from.legs[i].z, this.legs[i].z, w));
+      if (from.armP) this.arms[i].position.set(
+        L(from.armP[i].x, this.arms[i].position.x, w),
+        L(from.armP[i].y, this.arms[i].position.y, w),
+        L(from.armP[i].z, this.arms[i].position.z, w));
+      if (from.legP) this.legs[i].position.set(
+        L(from.legP[i].x, this.legs[i].position.x, w),
+        L(from.legP[i].y, this.legs[i].position.y, w),
+        L(from.legP[i].z, this.legs[i].position.z, w));
       this.ears[i].rotation.z = L(from.ears[i], this.ears[i].z, w);
       this.brows[i].rotation.z = L(from.brows[i], this.brows[i].z, w);
     }
@@ -1384,8 +1444,8 @@
       this.lids[i].position.y = 0.55 - f.lid * 0.27 -
         (1 - Math.min(open, 1)) * 0.1;
       this.lids[i].visible = f.happyEyes < 0.65;
-      this.gazeGroups[i].position.x = this.lookSmooth.x * 0.05 + f.gazeX * 0.07;
-      this.gazeGroups[i].position.y = this.lookSmooth.y * 0.05 + f.gazeY * 0.06;
+      this.gazeGroups[i].position.x = this.gaze.eyeX * 0.055 + f.gazeX * 0.07;
+      this.gazeGroups[i].position.y = this.gaze.eyeY * 0.055 + f.gazeY * 0.06;
       this.pupils[i].scale.set(0.8 * f.pupil, 1.3 * f.pupil, 0.5);
       var special = Math.max(f.heartEyes, f.starEyes);
       this.pupils[i].visible = special < 0.5;
@@ -1508,6 +1568,14 @@
       var dx = this.target.x - this.pos.x, dz = this.target.z - this.pos.z;
       var dist = Math.hypot(dx, dz);
       if (dist < 0.14) {
+        /* arrival settle: weight lands with a soft squash + ear flop
+           scaled by how fast he was travelling */
+        if (this.walkSpeed > 0.35 && !this.reducedMotion) {
+          this.squash.v -= Math.min(1.6, this.walkSpeed * 0.85);
+          this.earSprings[0].v += this.walkSpeed * 1.1;
+          this.earSprings[1].v += this.walkSpeed * 1.1;
+          this.bellySpring.v += this.walkSpeed * 0.9;
+        }
         this.target = null;
         var wasCommanded = this.commandedWalk;
         this.commandedWalk = false;
@@ -1519,16 +1587,22 @@
       } else {
         desiredHeading = Anim.headingFor(dx, dz);
         var top = this.commandedWalk ? Math.max(preset.speed, 1.15) : preset.speed;
-        desiredSpeed = Math.min(top, 0.35 + dist * 1.5); /* ease into arrival */
+        /* slow for sharp turns so he pivots instead of skidding round */
+        var turnGap = Math.abs(Anim.angleDelta(this.heading, desiredHeading));
+        var turnFactor = 1 - Math.min(0.55, turnGap * 0.45);
+        desiredSpeed = Math.min(top, 0.35 + dist * 1.5) * turnFactor;
       }
     }
     /* smooth acceleration + turning (lean comes from turn rate below) */
     var prevSpeed = this.walkSpeed, prevHeading = this.heading;
+    var feelAccel = Anim.feelById(this.feel).accel;
     this.walkSpeed = Anim.damp(this.walkSpeed, desiredSpeed,
-      desiredSpeed > this.walkSpeed ? 3.2 : 5.5, dt);
+      (desiredSpeed > this.walkSpeed ? 2.6 : 4.6) * feelAccel, dt);
     if (this.walkSpeed < 0.01 && desiredSpeed === 0) this.walkSpeed = 0;
     var turn = Anim.angleDelta(this.heading, desiredHeading);
-    this.heading += Anim.clamp(turn, -3.4 * dt, 3.4 * dt) *
+    /* turn rate eases with speed: quick pivot standing, wider arc fast */
+    var maxTurn = (3.6 - Math.min(1.5, this.walkSpeed * 0.55)) * feelAccel;
+    this.heading += Anim.clamp(turn, -maxTurn * dt, maxTurn * dt) *
       (this.target ? 1 : Anim.damp(0, 1, 4, dt));
     if (!this.target && !busy) /* settle back to facing camera */
       this.heading = Anim.damp(this.heading, 0, 2.2, dt);
@@ -1543,7 +1617,17 @@
       this.pos.z += ddz / dd * step;
       var c = Anim.clampToRoom(this.pos.x, this.pos.z);
       this.pos.x = c.x; this.pos.z = c.z;
-      this.walkPhase += dt * (4.6 + this.walkSpeed * 3.4);
+      this.walkPhase += dt * Anim.strideRate(this.walkSpeed, this.feel);
+      /* footfalls: each step lands with a tiny belly/ear response */
+      var gaitSin = Math.sin(this.walkPhase);
+      if ((this._prevGaitSin <= 0 && gaitSin > 0) ||
+          (this._prevGaitSin >= 0 && gaitSin < 0)) {
+        if (this.walkSpeed > 0.5 && !this.reducedMotion) {
+          this.bellySpring.v += 0.55;
+          this.earSprings[gaitSin > 0 ? 0 : 1].v += 0.8;
+        }
+      }
+      this._prevGaitSin = gaitSin;
       /* dust puffs on steps, more in zoomies */
       if (this.walkSpeed > 1.4 && Math.random() < dt * 9)
         this._spawnPuff(this.pos.x + (Math.random() - 0.5) * 0.7, 0.14,
@@ -1556,45 +1640,129 @@
     var t = this.elapsed;
     this._updateLocomotion(dt);
     this._resetPose();
-    var walkAmp = Anim.clamp(this.walkSpeed / 0.92, 0, 1.35);
-    var pose = Anim.walkPose(this.walkPhase, walkAmp);
     var walking = this.walkSpeed > 0.08;
+    var feel = Anim.feelById(this.feel);
+    var motionScale = this.reducedMotion ? 0.35 : 1;
+    /* ---- Day 12 natural movement ----
+       Exertion chases activity (walking, tricks, performances) so
+       breathing deepens after effort and settles back down. */
+    var exertionTarget = Anim.clamp(
+      this.walkSpeed / 2.4 + (this.action ? 0.35 : 0) +
+      (this.perfActive ? 0.45 : 0), 0, 1);
+    this.exertion = Anim.damp(this.exertion, exertionTarget,
+      exertionTarget > this.exertion ? 1.6 : 0.45, dt);
+    var sleepy = this.mood === "sleepy" ||
+      (this.action && this.action.name === "sleep");
+    var breath = Anim.breathPose(this.breathPhase, this.feel, this.exertion);
+    this.breathPhase = (this.breathPhase +
+      breath.rate * (sleepy ? 0.62 : 1) * dt) % 1;
+    breath = Anim.breathPose(this.breathPhase, this.feel, this.exertion);
+    if (sleepy) { breath.chest *= 1.35; breath.belly *= 1.35; }
+    this.breathAmount = breath.amount;
+    this._breathBelly = breath.belly;
 
-    // idle life: breathing, bob, tail wag (spring-lagged below)
-    var breathe = Math.sin(t * 2.1) * 0.02;
-    this.torso.scale.y = 1.05 + breathe;
-    this.body.position.y = Math.sin(t * 2.1) * 0.035 + pose.bob;
+    var gait = Anim.gaitPose(this.walkPhase, this.walkSpeed, this.feel);
+    var pose = gait; /* ear springs below read pose.earBounce */
+    var turn = Anim.turnPose(this.turnRate || 0, this.walkSpeed, this.feel);
+    var accel = Anim.accelPose(this.speedDelta || 0, this.feel);
+    var idle = Anim.idlePose(t, this.feel);
+    var idleWeight = Anim.clamp(1 - this.walkSpeed / 0.55, 0, 1) *
+      (this.action || this.perfActive ? 0.35 : 1);
+    this.weightShift = idle.weightShift * idleWeight;
+    if (this._turnAnticipation > 0)
+      this._turnAnticipation = Math.max(0, this._turnAnticipation - dt);
+    var anticipation = this._turnAnticipation > 0 ?
+      Math.sin((0.32 - this._turnAnticipation) / 0.32 * Math.PI) : 0;
+
+    /* breathing chest/belly/shoulders + gait bob + idle weight shift */
+    this.torso.scale.set(0.92 + breath.chest * motionScale,
+      1.05 + breath.chest * 0.7 * motionScale,
+      0.85 + breath.chest * motionScale);
+    this.body.position.y = breath.rise * motionScale +
+      gait.bob * motionScale - turn.crouch * motionScale +
+      accel.dip * motionScale - anticipation * 0.07 +
+      idle.shoulderY * idleWeight * motionScale;
+    this.body.position.x = (gait.hipShift + idle.hipX * idleWeight) *
+      motionScale;
     if (this.hopT > 0) this.body.position.y += Math.sin((0.42 - this.hopT) / 0.42 * Math.PI) * 0.34;
-    var wagSpeed = this.movement === "zoomies" && walking ? 9 :
-      (this.mood === "great" ? 6 : 2.6);
-    this.tail.rotation.y = Math.sin(t * wagSpeed) * (walking ? 0.5 : 0.35);
-    this.tail.rotation.z = Math.sin(t * 1.7) * 0.1 + (walking ? 0.22 : 0);
-    this.arms[0].rotation.x = Math.sin(t * 2.1) * 0.08 + pose.armL;
-    this.arms[1].rotation.x = -Math.sin(t * 2.1) * 0.08 + pose.armR;
-    this.legs[0].rotation.x = pose.legL;
-    this.legs[1].rotation.x = pose.legR;
-    this.body.rotation.x = pose.lean;
-    this.body.rotation.z = pose.sway - Anim.clamp(this.turnRate || 0, -2, 2) * 0.05;
-    this.head.position.y = 2.85 + pose.headBob;
-    if (Math.sin(t * 0.7) > 0.985) this.ears[0].rotation.z += 0.25;
 
-    // look: pointer when recent, autonomous glances otherwise, damped
+    /* tail wag phase integrates so speed changes never jump the tail;
+       mood, feel and exertion set the tempo, gait counter-swings it */
+    var wagSpeed = (this.mood === "great" ? 6.2 : sleepy ? 1.1 : 2.7) *
+      feel.tailWag * (1 + this.exertion * 0.9);
+    this.wagPhase += dt * wagSpeed;
+    this.tail.rotation.y = Math.sin(this.wagPhase) *
+        (walking ? 0.32 : 0.36) * motionScale +
+      gait.tailCounter * motionScale;
+    this.tail.rotation.z = Math.sin(t * 1.7) * 0.1 * motionScale +
+      (walking ? 0.22 : 0) + this.exertion * 0.12;
+    this.tail.rotation.x = -this.exertion * 0.18 +
+      Math.sin(this.wagPhase * 0.5) * 0.06 * motionScale;
+
+    this.arms[0].rotation.x = idle.armSwayL * idleWeight * motionScale + gait.armL;
+    this.arms[1].rotation.x = idle.armSwayR * idleWeight * motionScale + gait.armR;
+    this.arms[0].rotation.z = -0.35 - gait.armSplay -
+      breath.shoulder * motionScale - idleWeight * 0.03;
+    this.arms[1].rotation.z = 0.35 + gait.armSplay +
+      breath.shoulder * motionScale + idleWeight * 0.03;
+    this.arms[0].position.y = 1.72 + breath.shoulder * motionScale;
+    this.arms[1].position.y = 1.72 + breath.shoulder * motionScale;
+    this.legs[0].rotation.x = gait.legL;
+    this.legs[1].rotation.x = gait.legR;
+    this.legs[0].rotation.z = gait.legSplayL * motionScale;
+    this.legs[1].rotation.z = -gait.legSplayR * motionScale;
+    this.legs[0].position.y = 0.55 + gait.footLiftL * motionScale;
+    this.legs[1].position.y = 0.55 + gait.footLiftR * motionScale;
+    /* weight shift loads one leg: stance foot presses, free foot eases */
+    this.legs[0].position.x = -0.48 - Math.max(0, -this.weightShift) * 0.03;
+    this.legs[1].position.x = 0.48 + Math.max(0, this.weightShift) * 0.03;
+
+    this.body.rotation.x = gait.lean + accel.pitch * motionScale +
+      anticipation * 0.08;
+    this.body.rotation.y = gait.shoulderYaw * motionScale;
+    this.body.rotation.z = (gait.hipRoll + gait.shoulderRoll +
+      idle.roll * idleWeight) * motionScale + turn.lean * motionScale;
+    this.head.position.y = 2.85 + gait.headBob * motionScale +
+      breath.head * motionScale;
+    this.head.position.x = -this.body.position.x * 0.45;
+    this.head.rotation.z += (gait.headRoll + idle.headTilt * idleWeight +
+      idle.headDrift * idleWeight) * motionScale;
+
+    /* independent ear twitches: one ear flicks at a sound only he heard */
+    for (var tw = 0; tw < 2; tw++) {
+      this.earTwitchAt[tw] -= dt;
+      if (this.earTwitchAt[tw] <= 0) {
+        this.earTwitchAt[tw] = 4 + Math.random() * 8;
+        if (!this.action && !sleepy && !this.reducedMotion)
+          this.earSprings[tw].v += 3.6 + Math.random() * 1.6;
+      }
+    }
+
+    /* look: pointer when recent, autonomous glances otherwise.
+       Eyes saccade first, head follows (Anim.gazeStep); while walking
+       he looks where he is going, head leading into turns. */
     var lookTargetX, lookTargetY;
     if (t - this.lastPointerAt < 6) { lookTargetX = this.lookX; lookTargetY = this.lookY; }
     else {
       this.glanceTimer -= dt;
       if (this.glanceTimer <= 0) {
-        this.glanceTimer = 1.8 + Math.random() * 2.6;
-        this.glance.x = (Math.random() * 2 - 1) * 0.85;
-        this.glance.y = (Math.random() * 2 - 1) * 0.5;
+        this.glanceTimer = 1.6 + Math.random() * 3;
+        if (Math.random() < 0.3) { this.glance.x = 0; this.glance.y = 0; }
+        else {
+          this.glance.x = (Math.random() * 2 - 1) * 0.85;
+          this.glance.y = (Math.random() * 2 - 1) * 0.5;
+        }
       }
       lookTargetX = walking ? Anim.clamp(this.heading, -1, 1) : this.glance.x;
       lookTargetY = walking ? -0.08 : this.glance.y;
     }
-    this.lookSmooth.x = Anim.damp(this.lookSmooth.x, lookTargetX, 7, dt);
-    this.lookSmooth.y = Anim.damp(this.lookSmooth.y, lookTargetY, 7, dt);
-    this.head.rotation.y += this.lookSmooth.x * 0.32;
-    this.head.rotation.x += -this.lookSmooth.y * 0.16;
+    Anim.gazeStep(this.gaze, { x: lookTargetX, y: lookTargetY }, dt);
+    this.lookSmooth.x = this.gaze.headX;
+    this.lookSmooth.y = this.gaze.headY;
+    this.head.rotation.y += this.gaze.headX * 0.32 +
+      turn.headLead * motionScale;
+    this.head.rotation.x += -this.gaze.headY * 0.16 -
+      breath.head * 0.6 * motionScale;
     /* ---- Day 3 facial expression rig ----
        Transient faces melt back to the mood baseline; every channel
        damps toward its target so emotions blend, never snap. */
@@ -1611,9 +1779,15 @@
     // blink (frequency is an expression channel: shy/worried flutter,
     // surprised/proud barely blink)
     this.blinkT -= dt;
+    if (this._blinkDoubleAt > 0) {
+      this._blinkDoubleAt -= dt;
+      if (this._blinkDoubleAt <= 0) this.blinking = 0.2;
+    }
     if (this.blinkT <= 0) {
       this.blinking = 0.22;
-      this.blinkT = (1.8 + Math.random() * 3) / Math.max(0.25, fc.blinkRate);
+      var plan = Anim.blinkPlan(Math.random, fc.blinkRate);
+      this.blinkT = plan.delay;
+      if (plan.double) this._blinkDoubleAt = 0.34;
     }
     var blinkTarget = 1;
     if (this.blinking > 0) { this.blinking -= dt; blinkTarget = 0.1; }
@@ -1742,20 +1916,33 @@
     this.body.scale.x *= sxz;
     this.body.scale.z *= sxz;
 
-    /* ears lag behind body motion; tail whips after turns; belly jiggles */
-    var earDrive = Anim.clamp(-this.velY * 0.16, -0.5, 0.5) + pose.earBounce;
+    /* ears lag behind body motion (each with its own phase), tail
+       whips after turns with a lagging tip, belly jiggles + breathes */
+    var feelNow = Anim.feelById(this.feel);
+    var earDrive = Anim.clamp(-this.velY * 0.16, -0.5, 0.5) +
+      pose.earBounce + accel.earDrive + turn.earLag;
     for (var ei = 0; ei < 2; ei++) {
-      Anim.springStep(this.earSprings[ei], earDrive, 95, 6.2, dt);
+      var drive = earDrive + (ei === 0 ? pose.earPhase : -pose.earPhase);
+      Anim.springStep(this.earSprings[ei], drive,
+        95, 6.2 / Math.max(0.6, feelNow.earFlop), dt);
       this.ears[ei].rotation.z += this.earSprings[ei].x * (ei === 0 ? 1 : -1);
       this.ears[ei].rotation.x = -this.earSprings[ei].x * 0.55;
     }
-    Anim.springStep(this.tailSpring,
-      Anim.clamp(-(this.turnRate || 0) * 0.22, -0.6, 0.6), 60, 5.4, dt);
+    Anim.springStep(this.tailSpring, turn.tailLag, 60, 5.4, dt);
     this.tail.rotation.y += this.tailSpring.x;
+    /* tail tip trails the base wag like a real tail, not a rigid prop */
+    Anim.springStep(this.tailTipSpring,
+      Math.sin(this.wagPhase - 0.9) * 0.16 * feelNow.tailWag +
+      this.tailSpring.x * 0.5, 42, 4.6, dt);
+    if (this.tailTip) {
+      this.tailTip.position.x = 1.05 + this.tailTipSpring.x;
+      this.tailTip.position.y = 1.5 + Math.abs(this.tailTipSpring.x) * 0.35;
+    }
     Anim.springStep(this.bellySpring, 0, 120, 7.5, dt);
-    var jiggle = 1 + Anim.clamp(this.bellySpring.x, -0.5, 0.5) * 0.07;
+    var jiggle = 1 + Anim.clamp(this.bellySpring.x, -0.5, 0.5) * 0.07 +
+      (this._breathBelly || 0);
     this.bellyMesh.scale.set(0.78 * jiggle, 1 / Math.sqrt(jiggle), 0.62 * jiggle);
-    Anim.springStep(this.headLag, pose.sway * 1.6, 70, 8, dt);
+    Anim.springStep(this.headLag, pose.hipRoll * 1.4, 70, 8, dt);
     this.head.rotation.z += this.headLag.x;
 
     /* gentle camera follow so walks stay framed with parallax */

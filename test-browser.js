@@ -1429,6 +1429,88 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => document.querySelector('[data-panel="day"]').click());
   await sleep(300);
 
+  // Day 12 natural movement: feel chips, breathing, weight shift, gaze
+  await page.evaluate(() => document.querySelector('[data-panel="style"]').click());
+  await sleep(350);
+  ok("3 movement feel chips with svg icons", await page.evaluate(() =>
+    document.querySelectorAll("#feelRow .chip").length === 3 &&
+    document.querySelectorAll("#feelRow .chip svg").length === 3 &&
+    document.getElementById("feelHint").textContent.length > 10));
+  await page.evaluate(() => document.querySelector('[data-feel="bouncy"]').click());
+  await sleep(400);
+  ok("bouncy feel applies + persists", await page.evaluate(() =>
+    window.__padi.state.motionFeel === "bouncy" &&
+    window.__padi.pet.motionState().feel === "bouncy" &&
+    JSON.parse(localStorage.getItem("padi-v1")).motionFeel === "bouncy" &&
+    document.querySelector('[data-feel="bouncy"]').classList.contains("selected")));
+  await page.evaluate(() => {
+    document.getElementById("feelRow").scrollIntoView({ block: "center" });
+  });
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-natural.png") });
+  const breathSamples = await page.evaluate(async () => {
+    const out = [];
+    for (let i = 0; i < 10; i++) {
+      out.push(window.__padi.pet.motionState().breath);
+      await new Promise(r => setTimeout(r, 350));
+    }
+    return out;
+  });
+  ok("breathing cycles while idle",
+    Math.max(...breathSamples) - Math.min(...breathSamples) > 0.5,
+    JSON.stringify(breathSamples.map(v => +v.toFixed(2))));
+  const shiftSamples = await page.evaluate(async () => {
+    window.__padi.pet.setMovement("stay");
+    const out = [];
+    for (let i = 0; i < 12; i++) {
+      out.push(window.__padi.pet.motionState().weightShift);
+      await new Promise(r => setTimeout(r, 400));
+    }
+    return out;
+  });
+  ok("idle weight shifts foot to foot",
+    Math.max(...shiftSamples) - Math.min(...shiftSamples) > 0.25,
+    JSON.stringify(shiftSamples.map(v => +v.toFixed(2))));
+  ok("ear twitch fires spring", await page.evaluate(async () => {
+    window.__padi.pet.twitchEar(0);
+    await new Promise(r => setTimeout(r, 180));
+    return window.__padi.pet.motionState().earFlop > 0.03;
+  }));
+  const gazeCheck = await page.evaluate(async () => {
+    const pet = window.__padi.pet;
+    pet.gaze = { eyeX: 0, eyeY: 0, headX: 0, headY: 0 };
+    pet.lookX = 1; pet.lookY = 0; pet.lastPointerAt = pet.elapsed;
+    await new Promise(r => setTimeout(r, 90));
+    const m = pet.motionState();
+    return { eye: m.gazeEye.x, head: m.gazeHead.x };
+  });
+  ok("eyes saccade ahead of head", gazeCheck.eye > gazeCheck.head + 0.1,
+    JSON.stringify(gazeCheck));
+  await page.evaluate(() => window.__padi.handleChat("move calmly"));
+  await sleep(300);
+  ok("chat move calmly sets calm feel", await page.evaluate(() =>
+    window.__padi.state.motionFeel === "calm" &&
+    window.__padi.pet.motionState().feel === "calm"));
+  const walkCheck = await page.evaluate(async () => {
+    const pet = window.__padi.pet;
+    pet.setMovement("wander");
+    const from = pet.position();
+    pet.walkTo(from.x > 0 ? -2.2 : 2.2, 0.7);
+    let maxExertion = 0, maxSpeed = 0;
+    for (let i = 0; i < 16; i++) {
+      const m = pet.motionState();
+      maxExertion = Math.max(maxExertion, m.exertion);
+      maxSpeed = Math.max(maxSpeed, m.walkSpeed);
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return { maxExertion, maxSpeed, tailTipLag: pet.motionState().tailTipLag };
+  });
+  ok("walking raises exertion for deeper breathing",
+    walkCheck.maxSpeed > 0.5 && walkCheck.maxExertion > 0.12,
+    JSON.stringify(walkCheck));
+  await page.evaluate(() => document.querySelector('[data-panel="day"]').click());
+  await sleep(300);
+
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
     parseFloat(document.getElementById("meterHunger").style.width) > 0));

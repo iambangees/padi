@@ -47,6 +47,15 @@ Live: https://iambangees.github.io/padi/
 - **Walking**: Padi strolls around the room on his own (Wander), does fast
   laps and hops (Zoomies), or stays put — Style panel, remembered. Tap the
   floor and he walks there; Walk button, trick and chat command included.
+- **Natural movement**: he breathes (chest, belly and shoulders, deeper
+  after zoomies, slower when sleepy), shifts his weight from foot to foot
+  while idle, and walks with a real gait — foot lift, hips rolling over the
+  stance foot, shoulders counter-rotating, head staying level, tail
+  counter-swinging with a lagging tip. Turns lean in with the head looking
+  where he is going, starts gather with a crouch, arrivals settle with
+  weight, ears twitch independently, eyes dart before the head follows, and
+  blinks occasionally double. Pick a movement feel in Style — Calm, Natural
+  or Bouncy (or say "move calmly" / "bounce more") — remembered on device.
 - **Mini-games** (Games tab, or say "play a game"): Treat Catch (slide the
   basket, catch fish and golden stars, dodge chillies, combo bonuses),
   Memory Match (flip-card pairs) and Padi Says (repeat his trick sequence).

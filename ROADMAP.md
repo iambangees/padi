@@ -197,7 +197,28 @@ Goal: fully interactive experience, personality/realism/UX/retention, daily retu
   scan). SW padi-v14.
   Honest limit: boot watchdog can only offer reload if scripts fail;
   real-device feel of sheet drag is still his phone proof.
-- [ ] Day 12 — Natural movement: gait/turn/idle variety, weight, gaze, breathing, ear/tail physics depth.
+- [x] **Day 12 — Natural movement** (2026-12-31): movement-feel presets
+  (Calm / Natural / Bouncy in Style, persisted, chat "move calmly" /
+  "bounce more", Pidgin replies) shaping stride, bob, arm swing, ear
+  flop, tail wag, breath rate/depth, idle sway, turn lean and
+  acceleration. Real gait (site/anim.js gaitPose): foot lift on the
+  swing leg, hip shift/roll over the stance foot, shoulder
+  counter-rotation, head counter-roll, tail counter-swing, stride
+  length growing with speed so feet plant instead of skating, footfall
+  belly/ear responses. Weight: turn lean + pivot crouch + head-lead
+  gaze, acceleration pitch/dip, crouch anticipation before big turns,
+  arrival settle scaled by travel speed, turn-aware walk speed.
+  Breathing: asymmetric inhale/exhale/rest cycle driving chest, belly,
+  shoulders and head, deepening with exertion (walking/tricks/shows)
+  and slowing/deepening when sleepy. Idle life: slow foot-to-foot
+  weight shifts with countering head/arms, independent ear twitches,
+  tail-tip lag spring, eyes saccading ahead of the head, occasional
+  double-blinks, glances that sometimes return to centre. Reduced
+  motion dampens everything. Tests 403 unit + 169 browser (incl.
+  no-emoji scan). SW padi-v15.
+  Honest limit: still a stylised code-built character — no knee/elbow
+  joints, so foot lift and arm swing carry the gait; real-device feel
+  is still his phone proof.
 - [ ] Day 13 — Spontaneous behaviour: mood/activity-driven unprompted actions, greetings by time/absence.
 - [ ] Day 14 — Personality core: traits (playful/shy/curious/bold) develop from interaction history, visible personality card.
 - [ ] Day 15 — Personality in chat/animation: trait-weighted replies, preferences, nicknames, inside jokes.
