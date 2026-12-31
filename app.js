@@ -1,13 +1,13 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf, Polish = window.PadiPolish;
+  var Anim = window.PadiAnim, Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf, Polish = window.PadiPolish;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
   var DEFAULTS = {
     petName: "Padi", userName: "", pidgin: false, tts: true, sound: true,
-    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander", quality: "auto",
+    voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander", quality: "auto", motionFeel: "natural",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null, routine: null,
     chatPending: null, hintStep: 0, lastChatIntent: "", lastChatAction: "", lastPickText: "",
@@ -122,6 +122,7 @@
   pet.setTint(Shop.tintById(state.shop.tint).hex);
   pet.setRoom(state.shop.room);
   state.movement = pet.setMovement(state.movement || "wander");
+  state.motionFeel = pet.setFeel(state.motionFeel || "natural");
   pet.start();
   window.__padi = { pet: pet, state: state };
 
@@ -397,6 +398,17 @@
         gainXp(3, 1);
         renderMeters(); save();
         return { text: perfReply, perf: perfReq };
+      }
+    }
+    /* Day 12 movement-feel requests ("move calmly", "bounce more"). */
+    if (!state.chatPending) {
+      var motionReq = Anim.parseMotionRequest(text);
+      if (motionReq) {
+        var motionReply = handleMotionRequest(motionReq);
+        say(motionReply, false);
+        gainXp(3, 1);
+        renderMeters(); save();
+        return { text: motionReply, motion: motionReq };
       }
     }
     /* Day 8 photo requests ("take a selfie", "say cheese") open the
@@ -2494,6 +2506,62 @@
       gainXp(2, 1); save();
     });
   });
+  /* ---------- movement feel (Day 12) ---------- */
+  function renderFeel() {
+    var row = $("feelRow");
+    if (!row) return;
+    if (!row.children.length) {
+      Anim.FEEL_ORDER.forEach(function (id) {
+        var feel = Anim.feelById(id);
+        var chip = document.createElement("button");
+        chip.className = "chip";
+        chip.type = "button";
+        chip.setAttribute("data-feel", id);
+        chip.setAttribute("role", "radio");
+        chip.innerHTML = Icons.icon(feel.icon, 15) + " " + feel.label;
+        chip.addEventListener("click", function () { setFeel(id, true); });
+        row.appendChild(chip);
+      });
+    }
+    row.querySelectorAll(".chip").forEach(function (chip) {
+      var on = chip.getAttribute("data-feel") === state.motionFeel;
+      chip.classList.toggle("selected", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+    $("feelHint").textContent = Anim.feelById(state.motionFeel).blurb +
+      ". Watch his steps, breathing and ears change.";
+  }
+  function feelReply() {
+    if (state.pidgin) {
+      if (state.motionFeel === "calm") return "Calm steps don enter. I go waka gentle-gentle, breathe slow.";
+      if (state.motionFeel === "bouncy") return "Bouncy mode! Springy steps, ears dey dance. Watch me!";
+      return "Natural movement. Balanced steps, as e suppose be.";
+    }
+    if (state.motionFeel === "calm") return "Calm steps on. Long slow strides, deep quiet breathing.";
+    if (state.motionFeel === "bouncy") return "Bouncy mode! Springy steps and lively ears — watch me go.";
+    return "Natural movement. Balanced steps, breathing and weight shifts.";
+  }
+  function setFeel(id, announce) {
+    state.motionFeel = pet.setFeel(id);
+    renderFeel();
+    if (announce) {
+      pet.play(state.motionFeel === "bouncy" ? "jump" :
+        state.motionFeel === "calm" ? "wave" : "walk");
+      SFX.pop();
+      say(feelReply(), false);
+      gainXp(2, 1); save();
+    }
+    return state.motionFeel;
+  }
+  function handleMotionRequest(req) {
+    if (req.type === "feel") { setFeel(req.feel, false); return feelReply(); }
+    var feel = Anim.feelById(state.motionFeel);
+    return state.pidgin
+      ? "Na " + feel.label.toLowerCase() + " movement I dey use. " + feel.blurb + "."
+      : "I am moving in " + feel.label.toLowerCase() + " style. " + feel.blurb + ".";
+  }
+  renderFeel();
+
   /* ---------- performance + backup (Day 10) ---------- */
   function renderQuality() {
     var row = $("qualityRow");
