@@ -56,6 +56,15 @@ Live: https://iambangees.github.io/padi/
   weight, ears twitch independently, eyes dart before the head follows, and
   blinks occasionally double. Pick a movement feel in Style — Calm, Natural
   or Bouncy (or say "move calmly" / "bounce more") — remembered on device.
+- **Spontaneous moments**: Padi starts little things on his own — a hungry
+  or sleepy nudge, a morning stretch, a night wind-down, a celebration
+  dance, an idea for a game, song or photo, one gentle routine reminder a
+  day. He never interrupts a game, song, photo or alarm, never speaks out
+  loud unprompted, and waits for a quiet moment after you last touched
+  him. Pick Quiet, Gentle, Lively or Off in Style (or say "be more
+  spontaneous" / "quiet down"), tap Surprise me now for one immediately,
+  and he greets you by time of day and how long you were away — including
+  when you come back to the tab.
 - **Mini-games** (Games tab, or say "play a game"): Treat Catch (slide the
   basket, catch fish and golden stars, dodge chillies, combo bonuses),
   Memory Match (flip-card pairs) and Padi Says (repeat his trick sequence).

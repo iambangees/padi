@@ -1,7 +1,7 @@
 /* Padi app — state, voice, chat, care systems, customise. */
 (function () {
   "use strict";
-  var Anim = window.PadiAnim, Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf, Polish = window.PadiPolish;
+  var Anim = window.PadiAnim, Brain = window.PadiBrain, Icons = window.PadiIcons, Voice = window.PadiVoice, Face = window.PadiFace, Games = window.PadiGames, Shop = window.PadiShop, Music = window.PadiMusic, Photo = window.PadiPhoto, Routine = window.PadiRoutine, Perf = window.PadiPerf, Polish = window.PadiPolish, Life = window.PadiLife;
   Icons.hydrate(document);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -10,7 +10,7 @@
     voiceStyle: "chipmunk", voicePitch: 100, fur: "orange", pattern: true, outfit: "none", room: "living", movement: "wander", quality: "auto", motionFeel: "natural",
     meters: { hunger: 72, happiness: 78, energy: 80 },
     coins: 40, xp: 0, level: 1, games: null, memory: null, shop: null, music: null, photo: null, routine: null,
-    chatPending: null, hintStep: 0, lastChatIntent: "", lastChatAction: "", lastPickText: "",
+    chatPending: null, hintStep: 0, life: null, lastChatIntent: "", lastChatAction: "", lastPickText: "",
     lastSeen: Date.now(), lastDay: "", greetedDay: ""
   };
   /* Day 10 save hardening: a corrupt main save falls back to the
@@ -40,6 +40,7 @@
   state.music = Music.normaliseMusic(state.music);
   state.photo = Photo.normalisePhoto(state.photo);
   state.routine = Routine.normaliseRoutine(state.routine, new Date());
+  state.life = Life.normaliseLife(state.life);
   state.room = state.shop.room;
   /* Day 11: the first-tap hint tour is for new owners only — anyone
      with an existing save already knows their way around. */
@@ -367,7 +368,7 @@
   var QUICK = ["Do a backflip", "Sing for me", "How far?", "Tell me a joke",
     "How are you?", "What do you remember?", "Teach me Pidgin", "Tell me a proverb",
     "Quiz me", "Walk around", "Make a face", "Play a game", "I am bored",
-    "Dance", "Sing a song", "Dance party", "Open the shop", "Take a photo", "My reminders", "What can you do?"];
+    "Dance", "Sing a song", "Dance party", "Open the shop", "Take a photo", "My reminders", "Do something spontaneous", "What can you do?"];
   QUICK.forEach(function (q) {
     var b = document.createElement("button");
     b.className = "quick"; b.type = "button"; b.textContent = q;
@@ -409,6 +410,18 @@
         gainXp(3, 1);
         renderMeters(); save();
         return { text: motionReply, motion: motionReq };
+      }
+    }
+    /* Day 13 spontaneous behaviour ("do something spontaneous",
+       "be more spontaneous", "quiet down") controls real moments. */
+    if (!state.chatPending) {
+      var lifeReq = Life.parseLifeRequest(text);
+      if (lifeReq) {
+        var lifeResult = handleLifeRequest(lifeReq);
+        if (!lifeResult.alreadySaid) say(lifeResult.text, false);
+        gainXp(3, 1);
+        renderMeters(); save();
+        return { text: lifeResult.text, life: lifeReq };
       }
     }
     /* Day 8 photo requests ("take a selfie", "say cheese") open the
@@ -2562,6 +2575,156 @@
   }
   renderFeel();
 
+  /* ---------- spontaneous behaviour (Day 13) ----------
+     He starts small moments on his own — needs first, then time-of-day
+     and fun — but never while the owner is busy, never right after a
+     touch, and never out loud. Bubble only, on a real cooldown. */
+  var lastInteractionAt = Date.now();
+  var nextMomentAt = Date.now() + 75000; /* first moment ~75s in, if idle */
+  var hiddenAt = 0, lastReturnGreetAt = 0;
+  ["pointerdown", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      lastInteractionAt = Date.now();
+    }, true);
+  });
+  function lifeBusy() {
+    return !!perf || !!currentPanel || recording ||
+      (currentGame && !gameFinished) ||
+      !$("alarmCard").hidden || !$("voiceCard").hidden || document.hidden;
+  }
+  function routineMissingIds() {
+    return Routine.CARE.filter(function (item) {
+      return !state.routine.care.done[item.id];
+    }).map(function (item) { return item.id; });
+  }
+  function performMoment(behaviour) {
+    if (!behaviour) return null;
+    pet.play(behaviour.action);
+    if (behaviour.expression) pet.setExpression(behaviour.expression, 4.5);
+    say(behaviour.text, false); /* never surprise speech */
+    state.life = Life.recordMoment(state.life, behaviour, Date.now(), todayStr());
+    renderLife(); save();
+    return behaviour;
+  }
+  function checkLife(force) {
+    var now = Date.now();
+    var behaviour = Life.decide({
+      mode: state.life.mode, hour: new Date().getHours(),
+      meters: state.meters, pidgin: state.pidgin,
+      idleSec: (now - lastInteractionAt) / 1000,
+      sinceLastSec: state.life.lastAt ? (now - state.life.lastAt) / 1000 : Infinity,
+      busy: force ? false : lifeBusy(),
+      lastId: state.life.lastId,
+      routineMissing: routineMissingIds(),
+      nudgedToday: state.life.nudged.date === todayStr()
+        ? state.life.nudged.ids : [],
+      force: !!force
+    }, Math.random);
+    if (behaviour) {
+      performMoment(behaviour);
+      var delay = Life.nextDelaySec(state.life.mode, Math.random);
+      nextMomentAt = isFinite(delay) ? now + delay * 1000 : Infinity;
+    } else if (!force) {
+      nextMomentAt = now + 30000; /* busy or not idle yet: retry soon */
+    }
+    return behaviour;
+  }
+  setInterval(function () {
+    if (Date.now() >= nextMomentAt) checkLife(false);
+  }, 15000);
+  /* Return greeting: tab hidden a while, then back — he notices. */
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!hiddenAt) return;
+    var hiddenMin = (Date.now() - hiddenAt) / 60000;
+    hiddenAt = 0;
+    lastInteractionAt = Date.now();
+    if (Date.now() - lastReturnGreetAt < 600000) return;
+    var back = Life.returnGreeting({
+      hiddenMin: hiddenMin, hour: new Date().getHours(), pidgin: state.pidgin
+    });
+    if (back && !lifeBusy()) {
+      lastReturnGreetAt = Date.now();
+      pet.play(back.action);
+      pet.setExpression(back.expression, 4.5);
+      say(back.text, false);
+      nextMomentAt = Math.max(nextMomentAt, Date.now() + 120000);
+    }
+  });
+  function renderLife() {
+    var row = $("lifeRow");
+    if (!row) return;
+    if (!row.children.length) {
+      Life.MODES.forEach(function (mode) {
+        var chip = document.createElement("button");
+        chip.className = "chip";
+        chip.type = "button";
+        chip.setAttribute("data-life-mode", mode.id);
+        chip.setAttribute("role", "radio");
+        chip.innerHTML = Icons.icon(mode.icon, 15) + " " + mode.label;
+        chip.addEventListener("click", function () { setLifeMode(mode.id, true); });
+        row.appendChild(chip);
+      });
+    }
+    row.querySelectorAll(".chip").forEach(function (chip) {
+      var on = chip.getAttribute("data-life-mode") === state.life.mode;
+      chip.classList.toggle("selected", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+    $("lifeHint").textContent = Life.modeById(state.life.mode).blurb +
+      ". He never interrupts games, music, photos or alarms, and never " +
+      "speaks out loud unprompted. Moments so far: " + state.life.count + ".";
+  }
+  function lifeReply() {
+    var mode = Life.modeById(state.life.mode);
+    if (state.pidgin) {
+      if (mode.id === "lively") return "Lively mode! I go dey start small-small moments, no wait for invitation.";
+      if (mode.id === "quiet") return "Quiet mode set. Na only real need go make me talk on my own.";
+      if (mode.id === "off") return "Spontaneous moments don off. I go still greet you when you return sha.";
+      return "Gentle mode. Small moment once in a while, no disturbance.";
+    }
+    if (mode.id === "lively") return "Lively mode. I will start little moments on my own, no invitation needed.";
+    if (mode.id === "quiet") return "Quiet mode set. Only real needs will make me speak up on my own.";
+    if (mode.id === "off") return "Spontaneous moments off. I will still greet you when you return.";
+    return "Gentle mode. A small moment now and then, never a disturbance.";
+  }
+  function setLifeMode(id, announce) {
+    state.life.mode = Life.normaliseMode(id);
+    nextMomentAt = state.life.mode === "off"
+      ? Infinity : Date.now() + 60000;
+    renderLife(); save();
+    if (announce) {
+      pet.play(state.life.mode === "lively" ? "jump" :
+        state.life.mode === "quiet" || state.life.mode === "off" ? "sleep" : "wave");
+      SFX.pop();
+      say(lifeReply(), false);
+    }
+    return state.life.mode;
+  }
+  function handleLifeRequest(req) {
+    if (req.type === "surprise") {
+      var behaviour = checkLife(true);
+      if (behaviour) return { text: behaviour.text, alreadySaid: true };
+      return { text: state.pidgin ? "My mind blank small. Ask me again!"
+                                  : "My mind went blank. Ask me again." };
+    }
+    if (req.type === "mode") {
+      setLifeMode(req.mode, false);
+      return { text: lifeReply() };
+    }
+    var mode = Life.modeById(state.life.mode);
+    return { text: state.pidgin
+      ? "Na " + mode.label.toLowerCase() + " mode I dey. " + mode.blurb +
+        ". Moments so far: " + state.life.count + "."
+      : "I am in " + mode.label.toLowerCase() + " mode. " + mode.blurb +
+        ". Moments so far: " + state.life.count + "." };
+  }
+  $("btnLifeSurprise").addEventListener("click", function () {
+    switchPanel(null); /* close the sheet so the moment is on stage */
+    setTimeout(function () { checkLife(true); }, 380);
+  });
+  renderLife();
+
   /* ---------- performance + backup (Day 10) ---------- */
   function renderQuality() {
     var row = $("qualityRow");
@@ -4021,12 +4184,16 @@
   /* ---------- first hello ---------- */
   renderMeters(); renderTricks(); renderMusic(); renderPhoto(); renderDay(); save();
   setTimeout(checkReminders, 1500); /* missed reminders greet you */
-  var greet = Brain.greetingForHour(new Date().getHours(), state.pidgin, state.userName);
+  var greetInfo = Life.greeting({
+    hour: new Date().getHours(), absenceMin: hoursAway * 60,
+    isNew: !loadedSave, pidgin: state.pidgin, userName: state.userName,
+    meters: state.meters, seed: Math.floor(Math.random() * 1000000)
+  });
+  var greet = greetInfo.text;
   if (recoveredSave) greet += state.pidgin
     ? " My main save spoil small, but I recover from my safety copy. Nothing loss!"
     : " My main save was damaged, but I recovered from my safety copy. Nothing lost.";
   if (dailyCoins) greet += state.pidgin ? " I find 20 coins for you today." : " I found 20 daily coins for you.";
-  if (hoursAway > 20) greet += state.pidgin ? " I miss you o!" : " I missed you.";
   var callback = Brain.memoryCallback(state.memory, state.pidgin,
     Math.floor(Math.random() * 1000000));
   if (callback) greet += " " + callback;
@@ -4037,7 +4204,10 @@
       : " I will remind you: " + greetNext.label + " " + greetNext.countdown + ".";
   setTimeout(function () {
     say(greet, false);
-    if (!perf) pet.play("wave");
+    if (!perf) {
+      pet.play(greetInfo.action);
+      pet.setExpression(greetInfo.expression, 4.5);
+    }
   }, 450);
   window.__padi.handleChat = handleChat;
   window.__padi.routine = { api: Routine, renderDay: renderDay,
@@ -4109,6 +4279,14 @@
     }
   };
 
+  window.__padi.life = { api: Life, check: checkLife,
+    setMode: setLifeMode, greeting: greetInfo,
+    snapshot: function () {
+      return { life: state.life, busy: lifeBusy(),
+        idleSec: (Date.now() - lastInteractionAt) / 1000,
+        nextInSec: isFinite(nextMomentAt)
+          ? Math.max(0, (nextMomentAt - Date.now()) / 1000) : Infinity };
+    } };
   window.__padi.polish = { api: Polish, toast: toast, hintDone: hintDone,
     snapshot: function () {
       return { hintStep: state.hintStep,

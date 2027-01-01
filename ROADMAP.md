@@ -219,7 +219,26 @@ Goal: fully interactive experience, personality/realism/UX/retention, daily retu
   Honest limit: still a stylised code-built character — no knee/elbow
   joints, so foot lift and arm swing carry the gait; real-device feel
   is still his phone proof.
-- [ ] Day 13 — Spontaneous behaviour: mood/activity-driven unprompted actions, greetings by time/absence.
+- [x] **Day 13 — Spontaneous behaviour** (2027-01-01): Padi starts
+  moments on his own (site/life.js pure logic) — needs first (hungry /
+  sleepy / low asks), time-of-day (morning stretch, night wind-down),
+  one gentle routine nudge per missing item per day from mid-afternoon,
+  idle check-ins, celebration dances/spins when he is well, and ideas
+  for a game, song or photo; weighted pick, never the same moment
+  back-to-back, English + Pidgin lines. Anti-nag rules: never while a
+  panel/game/song/photo/alarm/recording is busy, never right after a
+  touch (idle gate), real jittered cooldowns, bubble-only — never
+  surprise speech or sound. Four modes in Style (Quiet needs-only /
+  Gentle default / Lively / Off, persisted) plus a Surprise me now
+  button; chat control ("do something spontaneous", "be more
+  spontaneous", "quiet down", "stop interrupting", Pidgin too).
+  Greetings now know absence (brief / short / half-day / day / long /
+  new owner) and daypart (early / morning / afternoon / evening /
+  night) with name + honest need woven in, and returning to the tab
+  after 5+ minutes hidden gets a welcome-back. Tests 418 unit + 176
+  browser (incl. no-emoji scan). SW padi-v16.
+  Honest limit: moments only happen while Padi is open — a web page
+  cannot act while fully closed, and there is no push server.
 - [ ] Day 14 — Personality core: traits (playful/shy/curious/bold) develop from interaction history, visible personality card.
 - [ ] Day 15 — Personality in chat/animation: trait-weighted replies, preferences, nicknames, inside jokes.
 - [ ] Day 16 — Long-term memory depth: episodic memories (events/dates), recall in context, memory management UI.

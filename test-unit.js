@@ -9,6 +9,7 @@ const Music = require("./site/music.js");
 const Photo = require("./site/photo.js");
 const Routine = require("./site/routine.js");
 const Polish = require("./site/polish.js");
+const Life = require("./site/life.js");
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log("PASS —", name); }
@@ -1202,6 +1203,86 @@ ok("motion chat requests parse feels + status, junk null",
 ok("motion feel survives save sanitise, junk defaults",
   Perf.sanitiseCore({motionFeel:"bouncy"}).motionFeel==="bouncy" &&
   Perf.sanitiseCore({motionFeel:"wild"}).motionFeel==="natural");
+
+
+// spontaneous behaviour (Day 13)
+ok("4 life modes, gentle default, cooldowns ordered",
+  Life.MODES.length===4 && Life.normaliseMode("junk")==="gentle" &&
+  Life.modeById("lively").cooldownSec<Life.modeById("gentle").cooldownSec &&
+  Life.modeById("gentle").cooldownSec<Life.modeById("quiet").cooldownSec &&
+  Life.modeById("off").cooldownSec===Infinity &&
+  Life.MODES.every(m=>m.icon&&m.blurb));
+ok("life state normalises junk + clamps",
+  (()=>{const l=Life.normaliseLife({mode:"wild",count:-3,lastAt:"x",nudged:{date:5,ids:["play",7]}});
+    return l.mode==="gentle"&&l.count===0&&l.lastAt===0&&
+      l.nudged.ids.length===1&&l.nudged.ids[0]==="play";})());
+ok("recordMoment counts + nudges once per day",
+  (()=>{let l=Life.normaliseLife(null);
+    l=Life.recordMoment(l,{id:"routine-nudge",careId:"play"},1000,"Fri");
+    l=Life.recordMoment(l,{id:"routine-nudge",careId:"play"},2000,"Fri");
+    const sameDay=l.count===2&&l.nudged.ids.length===1&&l.lastAt===2000;
+    l=Life.recordMoment(l,{id:"routine-nudge",careId:"play"},3000,"Sat");
+    return sameDay&&l.nudged.date==="Sat"&&l.nudged.ids.length===1;})());
+ok("next delay jittered around cooldown, off is infinity",
+  Life.nextDelaySec("gentle",()=>0)===180 &&
+  Life.nextDelaySec("gentle",()=>1)===300 &&
+  Life.nextDelaySec("off",()=>0.5)===Infinity);
+ok("dayparts + absence tiers",
+  Life.daypart(6)==="early"&&Life.daypart(10)==="morning"&&
+  Life.daypart(14)==="afternoon"&&Life.daypart(19)==="evening"&&
+  Life.daypart(23)==="night"&&Life.daypart(3)==="night" &&
+  Life.absenceTier(5,false)==="brief"&&Life.absenceTier(60,false)==="short"&&
+  Life.absenceTier(300,false)==="halfday"&&Life.absenceTier(1500,false)==="day"&&
+  Life.absenceTier(5000,false)==="long"&&Life.absenceTier(5,true)==="new");
+ok("greeting knows absence + time + name + need",
+  (()=>{const g=Life.greeting({hour:19,absenceMin:3000,userName:"Bangees",
+      meters:{hunger:15,energy:80},seed:1});
+    return g.tier==="long"&&g.daypart==="evening"&&g.action==="jump"&&
+      /Bangees/.test(g.text)&&/Evening/.test(g.text)&&/belly/.test(g.text);})());
+ok("brief return greeting stays short, new owner introduced",
+  Life.greeting({hour:10,absenceMin:5,seed:0}).tier==="brief" &&
+  /I am Padi/.test(Life.greeting({hour:10,absenceMin:0,isNew:true,seed:0}).text) &&
+  /miss you/i.test(Life.greeting({hour:10,absenceMin:3000,pidgin:true,seed:0}).text));
+ok("return greeting only after real absence",
+  Life.returnGreeting({hiddenMin:2,hour:14})===null &&
+  /Welcome back/.test(Life.returnGreeting({hiddenMin:20,hour:14}).text) &&
+  Life.returnGreeting({hiddenMin:300,hour:23}).expression==="sleepy");
+const lifeCtx={mode:"gentle",hour:14,meters:{hunger:80,happiness:80,energy:80},
+  idleSec:300,sinceLastSec:9999,routineMissing:[],nudgedToday:[]};
+ok("decide gated by busy / idle / cooldown / off",
+  Life.decide(Object.assign({},lifeCtx,{busy:true}),()=>0)===null &&
+  Life.decide(Object.assign({},lifeCtx,{idleSec:10}),()=>0)===null &&
+  Life.decide(Object.assign({},lifeCtx,{sinceLastSec:60}),()=>0)===null &&
+  Life.decide(Object.assign({},lifeCtx,{mode:"off"}),()=>0)===null);
+ok("hungry need outranks fun + pidgin line",
+  (()=>{const b=Life.decide(Object.assign({},lifeCtx,
+      {meters:{hunger:10,happiness:90,energy:90},pidgin:true}),()=>0);
+    return b.id==="hungry-ask"&&b.kind==="need"&&/belle|hungry/.test(b.text);})());
+ok("quiet mode only needs, force bypasses gates not busy",
+  Life.decide(Object.assign({},lifeCtx,{mode:"quiet"}),()=>0)===null &&
+  Life.decide(Object.assign({},lifeCtx,{mode:"off",idleSec:0,sinceLastSec:0,force:true}),()=>0)!==null &&
+  Life.decide(Object.assign({},lifeCtx,{force:true,busy:true}),()=>0)===null);
+ok("routine nudge once per item, afternoon only",
+  (()=>{const at=(hour,nudged)=>Life.candidates(Object.assign({},lifeCtx,
+      {hour,routineMissing:["play","photo"],nudgedToday:nudged}))
+      .find(c=>c.id==="routine-nudge");
+    return at(16,[]).careId==="play"&&at(16,["play"]).careId==="photo"&&
+      at(16,["play","photo"])===undefined&&at(10,[])===undefined;})());
+ok("night wind-down + morning stretch by hour",
+  Life.candidates(Object.assign({},lifeCtx,{hour:23})).some(c=>c.id==="night-winddown") &&
+  Life.candidates(Object.assign({},lifeCtx,{hour:7})).some(c=>c.id==="morning-stretch") &&
+  !Life.candidates(Object.assign({},lifeCtx,{hour:23})).some(c=>c.id==="suggest-game"));
+ok("no back-to-back repeat of last moment",
+  (()=>{const first=Life.decide(lifeCtx,()=>0);
+    const second=Life.decide(Object.assign({},lifeCtx,{lastId:first.id}),()=>0);
+    return first.id!==second.id;})());
+ok("life chat requests parse modes + surprise, junk null",
+  Life.parseLifeRequest("do something spontaneous").type==="surprise" &&
+  Life.parseLifeRequest("be more spontaneous").mode==="lively" &&
+  Life.parseLifeRequest("quiet down please").mode==="quiet" &&
+  Life.parseLifeRequest("stop interrupting me").mode==="off" &&
+  Life.parseLifeRequest("how spontaneous are you").type==="status" &&
+  Life.parseLifeRequest("tell me a joke")===null);
 
 
 console.log("\n" + pass + " passed, " + fail + " failed");

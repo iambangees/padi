@@ -1511,6 +1511,52 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => document.querySelector('[data-panel="day"]').click());
   await sleep(300);
 
+
+  // Day 13 spontaneous behaviour: modes, surprise moment, chat control
+  await page.evaluate(() => document.querySelector('[data-panel="style"]').click());
+  await sleep(350);
+  ok("4 spontaneous mode chips with svg icons", await page.evaluate(() =>
+    document.querySelectorAll("#lifeRow .chip").length === 4 &&
+    document.querySelectorAll("#lifeRow .chip svg").length === 4 &&
+    document.getElementById("lifeHint").textContent.length > 20 &&
+    !!document.getElementById("btnLifeSurprise")));
+  ok("greeting knew absence + daypart", await page.evaluate(() => {
+    const g = window.__padi.life.greeting;
+    return !!g && !!g.tier && !!g.daypart && g.text.length > 10;
+  }));
+  await page.evaluate(() => {
+    document.getElementById("lifeRow").scrollIntoView({ block: "center" });
+  });
+  await sleep(300);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-spontaneous.png") });
+  await page.evaluate(() => document.querySelector('[data-life-mode="lively"]').click());
+  await sleep(350);
+  ok("lively mode applies + persists", await page.evaluate(() =>
+    window.__padi.state.life.mode === "lively" &&
+    JSON.parse(localStorage.getItem("padi-v1")).life.mode === "lively" &&
+    document.querySelector('[data-life-mode="lively"]').classList.contains("selected")));
+  const countBefore = await page.evaluate(() => window.__padi.state.life.count);
+  await page.evaluate(() => document.getElementById("btnLifeSurprise").click());
+  await sleep(800);
+  ok("surprise me now performs a moment on stage", await page.evaluate((before) =>
+    window.__padi.state.life.count === before + 1 &&
+    window.__padi.state.life.lastId.length > 0 &&
+    document.getElementById("bubble").classList.contains("show") &&
+    document.getElementById("panel-style").hidden, countBefore));
+  ok("auto moment gated right after interaction", await page.evaluate(() => {
+    document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    return window.__padi.life.check(false) === null;
+  }));
+  await page.evaluate(() => window.__padi.handleChat("quiet down please"));
+  await sleep(300);
+  ok("chat quiet down sets quiet mode", await page.evaluate(() =>
+    window.__padi.state.life.mode === "quiet"));
+  await page.evaluate(() => window.__padi.handleChat("be more spontaneous"));
+  await sleep(300);
+  ok("chat be more spontaneous sets lively", await page.evaluate(() =>
+    window.__padi.state.life.mode === "lively" &&
+    window.__padi.life.snapshot().nextInSec > 0));
+
   // meters render + no emoji + no overflow
   ok("meters rendered", await page.evaluate(() =>
     parseFloat(document.getElementById("meterHunger").style.width) > 0));
